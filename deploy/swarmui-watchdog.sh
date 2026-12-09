@@ -9,6 +9,11 @@
 #     nvidia-smi "Failed to initialize NVML" and torch "No CUDA GPUs are
 #     available", so every model load failed with a misleading OOM error.
 #     Only a container restart re-establishes device access.
+# (3) Container exited and cannot be recreated — observed 2026-12-04: an
+#     unattended-upgrade of the NVIDIA driver left the old kernel module
+#     loaded, so the nvidia prestart hook failed and both containers exited
+#     128. Healed by starting them; if the start itself fails, says so loudly
+#     (a human must fix the host driver).
 #
 # Runs every 10 min via swarmui-watchdog.timer; quiet no-op when healthy.
 # Never restarts a container while ComfyUI has a job running.
@@ -39,8 +44,61 @@ comfy_idle() {
     grep -q '"queue_running": \[\], "queue_pending": \[\]' <<<"$queue"
 }
 
-# Containers not up at all is a docker/compose problem — out of scope here.
-[ "$(comfy_state)" = running ] && [ "$(swarm_state)" = running ] || exit 0
+# A container that is not running at all. Until 2026-12-08 this was treated as
+# "a docker/compose problem — out of scope" and the script exited 0 here. That
+# blind spot cost four days of downtime: an unattended-upgrade bumped the
+# NVIDIA driver (595.99.02 -> 595.112.07) while the old kernel module stayed
+# loaded, so `nvidia-container-cli` failed its prestart hook and BOTH
+# containers died with exit 128 — created, never running. The watchdog then
+# no-op'd silently every 10 minutes because its own precondition was false.
+#
+# So: try to start an exited container. A start that fails is the interesting
+# case (it usually means the host GPU stack is broken, which no amount of
+# restarting fixes), so it must be loud rather than silent.
+start_if_stopped() { # <container>
+    local c="$1" state
+    state=$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null || true)
+    case "$state" in
+        running) return 0 ;;
+        "")      echo "swarmui-watchdog: container $c does not exist — cannot heal"; return 1 ;;
+    esac
+    echo "swarmui-watchdog: $c is '$state' — attempting start"
+    if ! err=$(docker start "$c" 2>&1); then
+        echo "swarmui-watchdog: FAILED to start $c: $err"
+        # The signature of the Dec 2026 outage. Worth naming explicitly: it is
+        # a host problem, and every subsequent tick will fail the same way
+        # until a human reloads the kernel module or reboots.
+        case "$err" in
+            *"driver/library version mismatch"*|*"nvml error"*)
+                echo "swarmui-watchdog: host NVIDIA driver/module mismatch — needs 'modprobe -r nvidia_drm nvidia_modeset nvidia_uvm nvidia && modprobe nvidia' (or a reboot). Check: nvidia-smi"
+                ;;
+        esac
+        return 1
+    fi
+    echo "swarmui-watchdog: $c started"
+    return 0
+}
+
+started_any=0
+for c in "$COMFY_CONTAINER" "$SWARM_CONTAINER"; do
+    [ "$(docker inspect -f '{{.State.Status}}' "$c" 2>/dev/null || true)" = running ] && continue
+    start_if_stopped "$c" || exit 1
+    started_any=1
+done
+
+# Freshly started ComfyUI needs its healthcheck before any backend work below.
+if [ "$started_any" = 1 ]; then
+    for _ in $(seq 1 48); do
+        comfy_healthy && break
+        sleep 5
+    done
+fi
+
+# Still not both up (start raced, or one died immediately) — next tick retries.
+[ "$(comfy_state)" = running ] && [ "$(swarm_state)" = running ] || {
+    echo "swarmui-watchdog: containers still not both running — retrying next tick"
+    exit 1
+}
 
 # --- Mode 2: stale CUDA inside the ComfyUI container. Check this first: with
 # CUDA dead, RestartBackends can never succeed, so healing mode 1 before this
