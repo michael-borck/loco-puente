@@ -69,9 +69,33 @@ def test_every_env_var_comes_from_upstream_dotenv():
         "ACESTEP_DOWNLOAD_SOURCE",
         "ACESTEP_BATCH_SIZE",
         "ACESTEP_NO_INIT",
+        "ACESTEP_MODE",
+        "ACESTEP_API_PORT",
+        "ACESTEP_OFFLOAD_TO_CPU",
     }
     for key in _env():
         assert key in upstream, f"{key} is not in ACE-Step-1.5's .env.example"
+
+
+def test_cpu_offload_is_wired_not_decorative():
+    """AceStepConfig.cpu_offload documents "offload experts/tensors to system RAM"
+    — upstream implements that as ACESTEP_OFFLOAD_TO_CPU. If the field stops
+    reaching the container, the config is lying about a knob the operator can
+    no longer actually turn."""
+    assert _env(cpu_offload=True)["ACESTEP_OFFLOAD_TO_CPU"] == "true"
+    assert _env(cpu_offload=False)["ACESTEP_OFFLOAD_TO_CPU"] == "false"
+
+
+def test_runs_the_api_server_on_the_published_port():
+    """Upstream's image boots the Gradio UI on :7860 by default (ACESTEP_MODE=gradio
+    in its Dockerfile), while the fragment publishes `port` and healthchecks
+    /health — the REST API's shape. Without ACESTEP_MODE=api and a matching
+    ACESTEP_API_PORT, the container starts, publishes nothing on the mapped port,
+    and Docker marks it unhealthy after start_period with no log line naming the
+    cause: mode was never the healthcheck's problem, the port was."""
+    env = _env()
+    assert env["ACESTEP_MODE"] == "api"
+    assert env["ACESTEP_API_PORT"] == str(AceStepService.default_port)
 
 
 def test_lm_only_loads_when_resident():

@@ -87,6 +87,19 @@ class AceStepService(ServiceBase):
             # backend and the right default beside other services.
             "ACESTEP_LM_BACKEND": cfg.lm_backend,
             "ACESTEP_CHECKPOINTS_DIR": "/app/checkpoints",
+            # Upstream's entrypoint defaults to ACESTEP_MODE=gradio — the web UI
+            # on :7860 — while this fragment publishes `port` and healthchecks
+            # /health, the REST API's shape. Run the API server, and on the same
+            # port the mapping publishes, or the container starts, publishes
+            # nothing on the mapped port, and Docker marks it unhealthy after
+            # start_period with nothing in the logs pointing at the cause.
+            "ACESTEP_MODE": "api",
+            "ACESTEP_API_PORT": str(port),
+            # "Generation is CPU-offload aware" (AceStepConfig): upstream's knob
+            # for exactly that. Unmapped, the field is a switch that looks live
+            # and does nothing — the failure mode test_every_env_var_comes_from_
+            # upstream_dotenv exists to prevent.
+            "ACESTEP_OFFLOAD_TO_CPU": "true" if cfg.cpu_offload else "false",
         }
         env.update(cfg.environment)
 

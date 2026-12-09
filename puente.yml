@@ -114,21 +114,21 @@ services:
     - Systran/faster-whisper-small
     - speaches-ai/Kokoro-82M-v1.0-ONNX
   ace_step:
-    enabled: false
+    enabled: true
     install_method: docker
     port: 8002
-    gpu: null
+    gpu: GPU-15c8ed7d-e0dd-a4d8-530d-a46c78f3720f
     managed: true
     environment: {}
     review: false
     proxy: null
     variant: 2b
-    resident: false
+    resident: true
     keep_alive: 300
     cpu_offload: true
     lm_model: acestep-5Hz-lm-1.7B
     lm_backend: pt
-    build_ref: null
+    build_ref: ca1e85fe9430179831e6bc6be790c332190a3866
   comfyui:
     enabled: true
     install_method: docker
@@ -382,16 +382,6 @@ services:
     managed: true
     environment: {}
     review: true
-    proxy:
-      host: fooocus.locopuente.org
-      auth: basic
-      token_env: null
-      basic_group: null
-      forward_user_header: null
-      port: 7865
-      upstream: null
-      offline_page: null
-      cors_origins: null
     proxy: null
   presenton:
     enabled: false
@@ -475,18 +465,6 @@ services:
     managed: true
     environment: {}
     review: false
-    # Decision J: the landing surface. chat = the harness (the 80%).
-    default_view: chat
-    # Cards for services Puente does not manage. Odysseus is the Decision H
-    # experiment: standalone compose at ~/odysseus, published :latest image
-    # (pin an X.Y.Z[-dev].<sha> immutable tag only if adopted), auth on,
-    # admin password from `docker compose logs odysseus` on first boot.
-    extra_cards:
-    - name: Odysseus
-      url: http://192.168.20.120:7000
-      description: AI workspace — harness experiment (chat, agents, research)
-      icon: 🏹
-      view: chat
     proxy:
     - host: go.locopuente.org
       auth: none
@@ -507,7 +485,20 @@ services:
       offline_page: null
       cors_origins: null
     host: 192.168.20.120
+    # Decision J: the landing surface. chat = the harness (the 80%).
     default_view: chat
+    # Cards for services Puente does not manage. Odysseus is the Decision H
+    # experiment: standalone compose at ~/odysseus, published :latest image
+    # (pin an X.Y.Z[-dev].<sha> immutable tag only if adopted), auth on,
+    # admin password from `docker compose logs odysseus` on first boot.
+    extra_cards:
+    - name: Odysseus
+      url: http://192.168.20.120:7000
+      description: "AI workspace \u2014 harness experiment (chat, agents, research)"
+      icon: "\U0001F3F9"
+      view: chat
+      api_url: null
+      api_kind: ''
   caddy:
     enabled: true
     install_method: docker
