@@ -125,3 +125,18 @@ The inventory is larger than the product. A fresh install wanting "an AI stack
 that works" needs about **eight services**: LocalAI or Ollama, Open WebUI,
 SearXNG, ComfyUI, Voicebox, ACE-Step, Caddy, portal. The rest should be
 discoverable through `puente catalog` rather than listed here.
+
+## Parking lot (2026-11-19)
+
+- **One-page API cheat sheet per service.** Started with
+  [ace-step-api.md](ace-step-api.md) ("Using it" section: the three-call flow,
+  what you supply vs what the model invents, the knobs that matter). The
+  pattern fits every service with an HTTP surface: voicebox, speaches,
+  ComfyUI's node API, LocalAI. Same shape each time — curl flow, param table,
+  gotchas verified on the running service, not transcribed from upstream docs.
+- **Portal should surface the how**, not just the where. The launcher card
+  answers "is it up"; it does not answer "how do I call it". A per-service
+  help panel (endpoint, minimal example, auth door) in
+  `puente/templates/portal/` — rendered from the same metadata the cards
+  already carry — would close that without becoming a docs site. Revisit when
+  the portal UI gets its next look; the two items above are one decision.

@@ -89,3 +89,27 @@ never releasing anything.
 - **Release is not the same as unload.** Stopping a container makes the service
   unavailable to the next request. True residency needs a load step that is not
   written yet.
+
+## Parking lot: capacity vs precision (2026-11-19)
+
+Two chat-model ideas parked for benchmarking later, recorded so they survive
+past the conversation that produced them. Both attack the same wall — the card
+holds one dense model at full precision — from opposite directions:
+
+- **Sparse MoE with expert offload.** One MoE chat model where only the experts
+  a token actually routes to are resident; the rest sit in system RAM (SSD at
+  the limit). The bet: expert sparsity buys back precision that a dense model
+  of the same VRAM budget cannot carry. kMooncake/ktransformers-style expert
+  paging is the mechanism to evaluate. Risks: PCIe bandwidth becomes the new
+  wall, and Ollama has no knob for it today — this is a llama.cpp/vLLM-backend
+  conversation.
+- **Ternary (bitnet-class) models.** Flip the trade instead: accept ~2-bit
+  weights so the whole model is resident at once. No paging, no latency cliff,
+  quality capped by the quantization. Compare at matched *residency*, not
+  matched parameter count — the honest question is which fits the card better
+  at usable quality, and the existing benchmark protocol (stocktake 2026-11)
+  is the venue for both.
+
+Both defer to the same prerequisite as everything else here: the residency
+actuation above. Choosing between precision-in-RAM and ternary-in-VRAM only
+matters once something can actually move models between tiers.

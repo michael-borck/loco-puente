@@ -126,6 +126,44 @@ per voice; step 3 is per utterance.
 
 ---
 
+## Two-voice podcast pattern (verified 2026-11-19)
+
+**One voice per call.** `/generate` takes a single `profile_id`; there is no
+script-to-dialogue endpoint. A two-host podcast is per-turn calls alternating
+profiles, stitched client-side — `ffmpeg -f concat` on the returned WAVs did
+it in one line.
+
+Built-in (no reference audio needed) voices exist on the **kokoro** engine only —
+54 of them (`GET /profiles/presets/kokoro`: `af_heart`, `am_michael`, `bm_george`,
+…; the prefix encodes language+gender). Binding one is a profile with two extra
+fields the API does not advertise anywhere except its 422:
+
+```
+POST /profiles {"name": "Podcast — Host", "voice_type": "preset",
+                "language": "en", "preset_engine": "kokoro",
+                "preset_voice_id": "af_heart"}
+```
+
+Gotchas found on the way:
+
+- **`/generate/{id}/status` is an SSE stream** (`data: {...}` events, and
+  `Content-Type: text/event-stream`), not the plain JSON the pseudocode below
+  implies. Parse the `data:` prefix or use `POST /generate/stream`.
+- **Stale CUDA context after a driver upgrade.** Five weeks of container uptime
+  across an NVIDIA driver bump produced `CUDA error: CUDA-capable device(s)
+  is/are busy or unavailable` on *every* generation while `nvidia-smi` showed
+  the card idle. A `docker restart puente-voicebox` fixed it; both test
+  generations then completed. If TTS fails with that error and the GPU is
+  visibly free, restart before debugging anything else.
+
+Voicebox sits on GPU 1 (4060 Ti), so a podcast pipeline can run TTS while
+ACE-Step/ComfyUI work the 3090 — intro music and dialogue do not contend.
+From off-box: `http://192.168.20.120:17493` on the LAN, or the Caddy doors
+(`voicebox.locopuente.org`, bearer `VOICE_TOKEN`; `voice.locopuente.org`,
+basic auth).
+
+---
+
 ## What happened to Chatterbox?
 
 **Retired** (2026-07-09). Voicebox bundles a `chatterbox-tts` engine, so running a
