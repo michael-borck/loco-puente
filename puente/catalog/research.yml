@@ -73,3 +73,36 @@ services:
       OPEN_NOTEBOOK_ENCRYPTION_KEY: puente-notebook-secret-change-me
       API_URL: https://notes-api.locopuente.org
     repo: https://github.com/lfnovo/open-notebook
+
+  # Document conversion API: PDF/DOCX/PPTX/HTML/images in, Markdown/JSON/
+  # DoclingDocument out (layout, tables, OCR). Feeds the RAG tools above, and
+  # scripts can call it directly. Enabled by name, not in the research
+  # profile: it wants a GPU, and the profile has to stay CPU-only.
+  #
+  # cu128 image because the default image is CPU-only. Models ship inside the
+  # image, so no models volume: mounting one over the cache dir would hide them.
+  # Default port is 5010 because upstream's 5001 is Presenton's.
+  #
+  # Auth: Caddy's bearer token when published (the stack convention). Upstream
+  # also has DOCLING_SERVE_API_KEY (X-Api-Key header); set it in puente.yml's
+  # environment block for clients that can only send that header.
+  - id: docling
+    name: Docling
+    description: Document conversion API — PDF/Office/images to Markdown/JSON
+    image: quay.io/docling-project/docling-serve-cu128:v1.41.0
+    container_port: 5001
+    default_port: 5010
+    provides: [documents]
+    needs_vram_mb: 4096
+    needs_gpu: true
+    interface: {path: /ui}
+    api: {path: /v1, kind: REST}
+    environment:
+      DOCLING_SERVE_ENABLE_UI: "true"
+      # Release models after 15 idle minutes. The card is shared with Voicebox.
+      DOCLING_SERVE_IDLE_UNLOAD_SECONDS: "900"
+      # Allow bigger batches than the default 3 files, and wait longer than
+      # 120s on sync calls, because long PDFs take that long with OCR.
+      DOCLING_SERVE_MAX_SOURCES_PER_REQUEST: "10"
+      DOCLING_SERVE_MAX_SYNC_WAIT: "600"
+    repo: https://github.com/docling-project/docling-serve

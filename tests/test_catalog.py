@@ -143,6 +143,16 @@ def test_generated_service_emits_a_compose_fragment():
     assert svc["container_name"] == "puente-presenton"
 
 
+def test_docling_is_pinned_to_its_gpu_off_presentons_port():
+    """Docling wants CUDA (the cu128 image), and upstream's port 5001 is
+    already Presenton's — both are easy to lose in a refactor."""
+    config = _config(docling={"enabled": True, "gpu": "GPU-abc"})
+    svc = generate_compose(config)["services"]["docling"]
+    assert svc["ports"] == ["5010:5001"]
+    assert svc["container_name"] == "puente-docling"
+    assert svc["deploy"]["resources"]["reservations"]["devices"][0]["device_ids"] == ["GPU-abc"]
+
+
 def test_generated_service_resolves_templates():
     """`{data_dir}` and `{port}` must both expand — the volume is what makes
     notebooks survive a container recreate."""

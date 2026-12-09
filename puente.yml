@@ -402,6 +402,24 @@ services:
     environment: {}
     review: false
     proxy: null
+  docling:
+    enabled: true
+    install_method: docker
+    port: 5010
+    gpu: GPU-ce79654c-917a-e928-ad48-aca7c8014f47
+    managed: true
+    environment: {}
+    review: false
+    proxy:
+      host: docling.locopuente.org
+      auth: bearer
+      token_env: DOCLING_TOKEN
+      basic_group: null
+      forward_user_header: null
+      port: null
+      upstream: null
+      offline_page: null
+      cors_origins: null
   voicebox:
     enabled: true
     install_method: docker

@@ -54,6 +54,7 @@ API_KIND = {
     "deeptutor": "REST",
     "uptime_kuma": "REST",
     "presenton": "REST + MCP",
+    "docling": "REST",
     "citesight_alt": "JSON",
 }
 
@@ -87,6 +88,7 @@ SERVICE_META = {
     "musicgen": ("🎵", "Audio Gen", "MusicGen, AudioGen, Bark, Tortoise, more"),
     "fooocus": ("🪄", "Fooocus", "Alternative image UI — auto-tuned SDXL"),
     "presenton": ("📽️", "Presenton", "AI slide decks — prompt or document to editable PPTX"),
+    "docling": ("📄", "Docling", "Convert PDF, Office and scans to Markdown/JSON"),
     "searxng": ("🌐", "Web Search", "Private search engine"),
     "citesight": ("📝", "Citation Checker", "Verify references and writing quality"),
     "jupyter": ("📒", "JupyterLab", "Browser-based Python notebooks"),
@@ -147,7 +149,7 @@ VIEWS = {
     "power": {
         "label": "Power User",
         "sections": [
-            {"label": "Search & Research", "services": ["vane", "searxng", "open_notebook", "deeptutor", "citesight"]},
+            {"label": "Search & Research", "services": ["vane", "searxng", "open_notebook", "deeptutor", "citesight", "docling"]},
             {"label": "Create", "services": ["comfyui", "swarmui", "fooocus", "presenton", "ace_step", "musicgen"]},
             {"label": "Voice", "services": ["voicebox", "speaches"]},
             {"label": "Inference", "services": ["ollama", "localai", "llama_cpp"]},

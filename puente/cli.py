@@ -88,6 +88,7 @@ DISPLAY_NAMES = {
     "anythingllm": "AnythingLLM",
     "open_notebook": "Open Notebook AI",
     "presenton": "Presenton",
+    "docling": "Docling",
     "open_terminal": "Open Terminal",
     "citesight": "CiteSight",
     "jupyter": "JupyterLab",
