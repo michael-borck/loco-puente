@@ -5,7 +5,8 @@ __pycache__/
 *.egg-info/
 *.pyc
 uv.lock
-business-case-m3-ultra.docx
+# Internal procurement papers: kept locally, never in the public repo
+business-case-*
 dist_pypi/
 build/
 .pytest_cache/
