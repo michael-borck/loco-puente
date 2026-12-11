@@ -34,6 +34,7 @@ noise on the website.
 | `host-setup.md` | **Everything outside puente**: prerequisites, secrets, systemd units, crontab, DNS. Start here for a clean install or a move to new hardware |
 | `decision-layer.md` | Routing a request to a capability without generating; the two backends and the measured latency |
 | `services-inventory.md` | **All 31 services**, the three tiers, and which few the opinionated default should be |
+| `m5-two-node.md` | **Skeleton, not yet run.** The two-node Apple deployment: per-node setup, Caddy balancing, operating modes, load test and failure drills (ADR0015) |
 | `demand.md` | Demand-driven residency: observing usage and deciding what stays loaded |
 | `adr/` | Architecture Decision Records: why the non-obvious choices were made, and what was rejected. Superseded records are kept, never deleted |
 | `tutor-admin.md` | The tutor-facing LibreChat account UI and its host-side runner |

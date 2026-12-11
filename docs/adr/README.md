@@ -46,3 +46,4 @@ reversal being proposed a third time.
 | [0012](0012-localai-as-engine-and-the-catalog.md) | LocalAI as the engine; a catalog for everything else | Accepted, amended by 0013 |
 | [0013](0013-engine-per-deployment-class.md) | Engine defaults are chosen per deployment class | Accepted |
 | [0014](0014-deployment-tiers-native-quick-start.md) | Three deployment tiers; the quick-start tier runs without Docker | Accepted |
+| [0015](0015-two-node-apple-deployment.md) | The Apple deployment is two equal nodes behind one endpoint | Proposed, pending the load test |
