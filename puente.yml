@@ -135,7 +135,10 @@ services:
     port: 8188
     gpu: GPU-15c8ed7d-e0dd-a4d8-530d-a46c78f3720f
     managed: true
-    environment: {}
+    environment:
+      # Host Ollama keeps ~14GB resident on this card; without headroom ComfyUI
+      # tries a full load of big encoders and OOMs instead of partial-offloading.
+      COMFY_CMDLINE_EXTRA: --reserve-vram 1.5
     review: false
     proxy:
       host: comfyui.locopuente.org
@@ -152,6 +155,9 @@ services:
     install_wav2lip: true
     install_liveportrait: true
     liveportrait_animal: true
+    install_ipadapter: true
+    install_qwen_image_edit: true
+    install_flux2_klein: true
     install_wan_s2v: true
   searxng:
     enabled: true

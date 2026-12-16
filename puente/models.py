@@ -437,6 +437,9 @@ class ComfyUIConfig(ServiceConfig):
     install_wav2lip: bool = False  # install Wav2Lip + VideoHelperSuite nodes + ~416MB weight on post_start
     install_liveportrait: bool = False  # install LivePortraitKJ node + ~716MB models + insightface (non-commercial)
     liveportrait_animal: bool = False  # also fetch the ~520MB animal-trained LivePortrait models (needs install_liveportrait)
+    install_ipadapter: bool = False  # install IPAdapter_plus node + ~8.5GB SDXL IP-Adapter/CLIP-vision weights (SwarmUI image prompting)
+    install_qwen_image_edit: bool = False  # Qwen-Image-Edit-2511 Q4_K_M GGUF + Lightning LoRA + encoders (~23GB); reference-image editing
+    install_flux2_klein: bool = False  # FLUX.2 Klein 4B + encoder/VAE (~12GB); fast multi-reference editing, Apache-2.0
     install_wan_s2v: bool = False  # fetch ~22GB Wan2.2-S2V weights (nodes are in ComfyUI core); audio-driven video, works on NON-HUMAN characters
 
 

@@ -260,6 +260,99 @@ echo "WAN_S2V_SETUP_DONE"
 """
 
 
+# --- Optional IP-Adapter (image prompting / reference images) ---------------
+# cubiq's ComfyUI_IPAdapter_plus lets an image steer style/subject, not just
+# composition (which img2img already covers). SwarmUI drives it from the
+# "Image Prompting" panel ("Use IP-Adapter"): it sees the node's
+# IPAdapterUnifiedLoader and builds the workflow itself. Its "install" button
+# only works for a self-started ComfyUI, so with our external ComfyUI we clone
+# the node here. Pure-python, no requirements.txt -> safe for the shared venv.
+# Weights: Swarm auto-downloads on first use into ITS model root (mounted onto
+# ours in swarmui.py), but the unified loader needs BOTH CLIP vision encoders
+# (~6GB) up front, so pre-fetch them plus the common SDXL presets to avoid a
+# multi-minute stall on a student's first request. Filenames match exactly what
+# SwarmUI's WorkflowGeneratorSteps.cs requires, so it skips re-downloading.
+# SD1.5 / FaceID presets are left to Swarm's on-demand download.
+# Gated behind ComfyUIConfig.install_ipadapter (~8.5GB).
+_IPADAPTER_SETUP = r"""#!/bin/bash
+set -u
+CN="/basedir/custom_nodes"
+[ -d "$CN/ComfyUI_IPAdapter_plus" ] || git clone --depth 1 https://github.com/cubiq/ComfyUI_IPAdapter_plus.git "$CN/ComfyUI_IPAdapter_plus" 2>&1 | tail -1
+H="https://huggingface.co/h94/IP-Adapter/resolve/main"
+dl() {  # $1 = url, $2 = target dir under /basedir/models/, $3 = filename
+  d="/basedir/models/$2"; mkdir -p "$d"
+  f="$d/$3"
+  [ -s "$f" ] && return 0
+  echo "downloading $3 -> $2"
+  wget -q "$1" -O "$f.part" && mv "$f.part" "$f" || { echo "FAILED $3"; rm -f "$f.part"; }
+}
+dl "$H/models/image_encoder/model.safetensors"      clip_vision CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors
+dl "$H/sdxl_models/image_encoder/model.safetensors" clip_vision CLIP-ViT-bigG-14-laion2B-39B-b160k.safetensors
+dl "$H/sdxl_models/ip-adapter_sdxl_vit-h.safetensors"           ipadapter ip-adapter_sdxl_vit-h.safetensors
+dl "$H/sdxl_models/ip-adapter-plus_sdxl_vit-h.safetensors"      ipadapter ip-adapter-plus_sdxl_vit-h.safetensors
+dl "$H/sdxl_models/ip-adapter-plus-face_sdxl_vit-h.safetensors" ipadapter ip-adapter-plus-face_sdxl_vit-h.safetensors
+chown -R 1000:1000 "$CN/ComfyUI_IPAdapter_plus" /basedir/models/clip_vision /basedir/models/ipadapter 2>/dev/null || true
+echo "IPADAPTER_SETUP_DONE"
+"""
+
+
+# --- Optional instruction-based image editing (character-consistent panels) ---
+# "Same character, new scene" editing models: give a reference image + an
+# instruction, get a new image that keeps the subject's identity. Far better at
+# character consistency than IP-Adapter on SDXL (which tends to copy the
+# reference's pose/framing). Both are Apache-2.0 and supported natively by
+# ComfyUI >= 0.18 and by SwarmUI (model classes qwen-image-edit-plus,
+# flux-2-klein-4b), so no workflow plumbing is needed — pick the model in Swarm.
+#
+# VRAM: the 3090 is shared with host Ollama, which keeps a ~14GB chat model
+# resident for hours (OLLAMA_KEEP_ALIVE=3h), and the host has only 31GB RAM.
+#   * FLUX.2 Klein 4B: bf16 7.8GB DiT — fits beside Ollama outright.
+#   * Qwen-Image-Edit-2511: the 20.5GB fp8 build would need ~10GB streamed from
+#     RAM, so use unsloth's Q4_K_M GGUF (12.8GB) via city96's ComfyUI-GGUF, plus
+#     the lightx2v 4-step Lightning LoRA (use: 4 steps, CFG 1).
+# Text encoders / VAEs are pre-fetched under the exact names and subfolders
+# SwarmUI's WorkflowGeneratorModelSupport.cs / CommonModels.cs require, so
+# Swarm finds them instead of stalling on a multi-GB download mid-request.
+_IMAGE_EDIT_DL = r"""
+dl() {  # $1 = url, $2 = target dir under /basedir/models/, $3 = filename
+  d="/basedir/models/$2"; mkdir -p "$d"
+  f="$d/$3"
+  [ -s "$f" ] && return 0
+  echo "downloading $3 -> $2"
+  wget -q "$1" -O "$f.part" && mv "$f.part" "$f" || { echo "FAILED $3"; rm -f "$f.part"; }
+}
+"""
+
+_QWEN_EDIT_SETUP = r"""#!/bin/bash
+set -u
+CN="/basedir/custom_nodes"
+PIP="/comfy/mnt/venv/bin/pip"
+""" + _IMAGE_EDIT_DL + r"""
+# GGUF loader (pure python: `gguf` + numpy, already ABI-safe for this venv).
+[ -d "$CN/ComfyUI-GGUF" ] || git clone --depth 1 https://github.com/city96/ComfyUI-GGUF.git "$CN/ComfyUI-GGUF" 2>&1 | tail -1
+"$PIP" install --quiet "gguf>=0.13" 2>&1 | tail -1 || true
+HF="https://huggingface.co"
+dl "$HF/unsloth/Qwen-Image-Edit-2511-GGUF/resolve/main/qwen-image-edit-2511-Q4_K_M.gguf" diffusion_models qwen-image-edit-2511-Q4_K_M.gguf
+dl "$HF/lightx2v/Qwen-Image-Edit-2511-Lightning/resolve/main/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors" loras/qwen Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors
+dl "$HF/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors" text_encoders qwen_2.5_vl_7b_fp8_scaled.safetensors
+dl "$HF/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/vae/qwen_image_vae.safetensors" vae/QwenImage qwen_image_vae.safetensors
+chown -R 1000:1000 "$CN/ComfyUI-GGUF" /basedir/models/diffusion_models /basedir/models/loras /basedir/models/text_encoders /basedir/models/vae 2>/dev/null || true
+echo "QWEN_EDIT_SETUP_DONE"
+"""
+
+_FLUX2_KLEIN_SETUP = r"""#!/bin/bash
+set -u
+""" + _IMAGE_EDIT_DL + r"""
+HF="https://huggingface.co"
+dl "$HF/Comfy-Org/Flux-2-Klein-4B/resolve/main/split_files/diffusion_models/flux-2-klein-4b.safetensors" diffusion_models flux-2-klein-4b.safetensors
+# Swarm requires this exact name for the Qwen3-4B encoder (fp8_mixed build).
+dl "$HF/Comfy-Org/z_image_turbo/resolve/main/split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors" text_encoders qwen_3_4b.safetensors
+dl "$HF/Comfy-Org/flux2-dev/resolve/main/split_files/vae/flux2-vae.safetensors" vae/Flux flux2-vae.safetensors
+chown -R 1000:1000 /basedir/models/diffusion_models /basedir/models/text_encoders /basedir/models/vae 2>/dev/null || true
+echo "FLUX2_KLEIN_SETUP_DONE"
+"""
+
+
 class ComfyUIService(ServiceBase):
     name = "comfyui"
     description = "Image generation (SD 1.5, SDXL, FLUX)"
@@ -319,6 +412,18 @@ class ComfyUIService(ServiceBase):
                 env["PUENTE_LP_ANIMAL"] = "1"
             if self._run_setup(label, _LIVEPORTRAIT_SETUP, "LIVEPORTRAIT_SETUP_DONE", env=env):
                 changed = True
+
+        if config.install_ipadapter:
+            if self._run_setup("IP-Adapter (node + ~8.5GB SDXL/CLIP-vision weights)", _IPADAPTER_SETUP, "IPADAPTER_SETUP_DONE"):
+                changed = True
+
+        if config.install_qwen_image_edit:
+            if self._run_setup("Qwen-Image-Edit-2511 (GGUF node + ~23GB weights)", _QWEN_EDIT_SETUP, "QWEN_EDIT_SETUP_DONE"):
+                changed = True
+
+        if config.install_flux2_klein:
+            # Weights only (nodes are in ComfyUI core) — no restart needed.
+            self._run_setup("FLUX.2 Klein 4B (~12GB weights, no code)", _FLUX2_KLEIN_SETUP, "FLUX2_KLEIN_SETUP_DONE")
 
         if config.install_wan_s2v:
             # Weights only — the nodes are in ComfyUI core — so no restart needed
