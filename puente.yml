@@ -129,6 +129,17 @@ services:
     lm_model: acestep-5Hz-lm-1.7B
     lm_backend: pt
     build_ref: ca1e85fe9430179831e6bc6be790c332190a3866
+  # One song API, three engines (docs/song-gateway.md). On the 4060 Ti, away
+  # from ComfyUI's 3090; Voicebox and Docling share this card, so the gateway
+  # waits for free VRAM before loading HeartMuLa (~14 GB).
+  song_gateway:
+    enabled: true
+    port: 8003
+    gpu: GPU-ce79654c-917a-e928-ad48-aca7c8014f47
+    engines: [acestep, yue2, heartmula]
+    default_engine: acestep
+    # Weights (~28 GB) in the default {data_dir}/song-gateway/models, on NVMe:
+    # HeartMuLa re-reads 21 GB per song, and /mnt/data is a spinning disk.
   comfyui:
     enabled: true
     install_method: docker

@@ -48,6 +48,7 @@ API_KIND = {
     "swarmui": "JSON",
     "voicebox": "REST",
     "ace_step": "REST",
+    "song_gateway": "REST (ACE-Step API)",
     "anythingllm": "REST",
     "vane": "JSON",
     "citesight": "JSON",
@@ -150,7 +151,7 @@ VIEWS = {
         "label": "Power User",
         "sections": [
             {"label": "Search & Research", "services": ["vane", "searxng", "open_notebook", "deeptutor", "citesight", "docling"]},
-            {"label": "Create", "services": ["comfyui", "swarmui", "fooocus", "presenton", "ace_step", "musicgen"]},
+            {"label": "Create", "services": ["comfyui", "swarmui", "fooocus", "presenton", "ace_step", "song_gateway", "musicgen"]},
             {"label": "Voice", "services": ["voicebox", "speaches"]},
             {"label": "Inference", "services": ["ollama", "localai", "llama_cpp"]},
             {"label": "Code & Notes", "services": ["jupyter", "open_terminal"]},

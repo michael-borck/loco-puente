@@ -350,6 +350,48 @@ class AceStepConfig(ServiceConfig):
     build_ref: str | None = None
 
 
+class SongGatewayConfig(ServiceConfig):
+    """One song API, three engines: ACE-Step, YuE2 and HeartMuLa.
+
+    Speaks ACE-Step's REST API, so a client written for ACE-Step (Canturia)
+    chooses an engine by sending ``model: yue2`` and changes nothing else.
+    ACE-Step requests are proxied to the ace_step service. YuE2 and HeartMuLa
+    run in this container, one loaded at a time, on this service's ``gpu``.
+
+    Measured on an RTX 4060 Ti 16 GB (2026-12-17), one 80 s song:
+    YuE2 107 s, 8.3 GB peak VRAM; HeartMuLa 422 s, 13.2 GB. Pin it to a card
+    with that much free, and not to the one ComfyUI works.
+    """
+
+    install_method: Literal["docker", "native", "external"] = "docker"
+    #: Which engines the gateway offers. "acestep" needs the ace_step service.
+    engines: list[Literal["acestep", "yue2", "heartmula"]] = Field(
+        default_factory=lambda: ["acestep", "yue2", "heartmula"]
+    )
+    #: Engine for requests that name none. "acestep" keeps an ACE-Step
+    #: client's behaviour unchanged when it is pointed at the gateway.
+    default_engine: Literal["acestep", "yue2", "heartmula"] = "acestep"
+    #: Where ACE-Step answers, from inside the compose network.
+    acestep_url: str = "http://ace-step:8002"
+    #: Seconds a local engine stays loaded after its last song. Unloading gives
+    #: back VRAM and 6 to 9 GB of host RAM; reloading costs about a minute.
+    idle_unload: int = 300
+    #: Seconds to wait for enough free VRAM before failing a request, when
+    #: another service on the card is holding it.
+    vram_wait: int = 600
+    #: Hours generated songs stay downloadable.
+    retention_hours: int = 24
+    #: Weights cache (about 20 GB for both engines). None = {data_dir}/song-gateway/models.
+    #: Absolute path; point it at a large data disk.
+    models_dir: str | None = None
+    #: YuE2's memory budget in GiB. Its allocator stays under this; at 12 or
+    #: below it also decodes in smaller windows.
+    yue2_budget_gib: int = 14
+    #: HeartMuLa loads each module only while it is needed. Off keeps both
+    #: resident: faster repeat songs, but more VRAM than a shared 16 GB card has.
+    heartmula_lazy_load: bool = True
+
+
 class SpeachesConfig(ServiceConfig):
     models: list[str] = Field(
         default_factory=lambda: [
@@ -461,6 +503,9 @@ class StackConfig(BaseModel):
     )
     ace_step: AceStepConfig = Field(
         default_factory=lambda: AceStepConfig(port=8002, enabled=False)
+    )
+    song_gateway: SongGatewayConfig = Field(
+        default_factory=lambda: SongGatewayConfig(port=8003, enabled=False)
     )
     comfyui: ComfyUIConfig = Field(
         default_factory=lambda: ComfyUIConfig(

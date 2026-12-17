@@ -37,6 +37,7 @@ from .open_terminal import OpenTerminalService
 from .open_webui import OpenWebUIService
 from .portal import PortalService
 from .searxng import SearXNGService
+from .song_gateway import SongGatewayService
 from .speaches import SpeachesService
 from .swarmui import SwarmUIService
 from .tutor_admin import TutorAdminService
@@ -61,6 +62,7 @@ _HANDWRITTEN: dict[str, type[ServiceBase]] = {
     "tutor_admin": TutorAdminService,
     "llama_cpp": LlamaCppService,
     "ace_step": AceStepService,
+    "song_gateway": SongGatewayService,
     "voicebox": VoiceboxService,
     "uptime_kuma": UptimeKumaService,
     "portal": PortalService,
