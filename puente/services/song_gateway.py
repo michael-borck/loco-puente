@@ -1,21 +1,18 @@
-"""Song gateway: one ACE-Step-shaped API in front of three song engines.
+"""Song gateway: Batuta, one ACE-Step-shaped API in front of three song engines.
+
+Batuta (https://github.com/michael-borck/batuta, batuta.borck.dev) started
+here and is now its own project. Puente builds it from a pinned commit and
+configures it; the server, engines and their docs live in that repo.
 
 Why a gateway and not three services: every song client on the box (Canturia
 first) already speaks ACE-Step's REST API. YuE2 and HeartMuLa ship only as a
-CLI and a Python library, with no server of their own. Wrapping them behind the
-same three calls (``/release_task``, ``/query_result``, ``/v1/audio``) means a
-client chooses an engine by sending ``model: yue2`` and changes nothing else.
-The same pattern Voicebox uses for speech engines (its ``engine`` field), for
-songs.
+CLI and a Python library, with no server of their own. Behind the same three
+calls, a client chooses an engine by sending ``model: yue2`` and changes
+nothing else.
 
 Why not ComfyUI, which has nodes for both: the music models would land on the
 3090 inside the process that already causes the host's RAM pressure, and
-HeartMuLa's pins (torchtune, torchao, transformers 4.57.0) collide with
-ComfyUI's environment. Same reasoning as ACE-Step's own container.
-
-The two local engines run as worker processes in their own venvs inside this
-container, one loaded at a time. Swapping or idle-unloading ends the process,
-the one way to be certain all VRAM and pinned host memory comes back.
+HeartMuLa's pins collide with ComfyUI's environment.
 
 Measured on an RTX 4060 Ti 16 GB, one 80 s song (2026-12-17):
 
@@ -40,10 +37,11 @@ class SongGatewayService(ServiceBase):
     description = "Song generation API: ACE-Step, YuE2 and HeartMuLa behind one endpoint"
     default_port = 8003
     install_method = "docker"
-    # Built locally from puente/dockerfiles/song-gateway. Not yet published to
-    # GHCR: the image carries two torch installs (about 10 GB), and it is only
-    # useful on a host with a CUDA card that has 9 to 14 GB free.
-    docker_image = "puente-song-gateway:local"
+    # Built from Batuta's repo at a pinned commit (ADR 0009: a published
+    # artifact must not drift with a branch). Not yet on GHCR: the image is
+    # about 9 GB, two CUDA torch stacks, and only useful with 9-14 GB of VRAM.
+    batuta_ref = "653dd937c86c4f4b28ac85279a8b228380f8eec8"
+    docker_image = f"batuta:{batuta_ref[:12]}"
     requires_gpu = True
 
     def _models_dir(self, cfg: SongGatewayConfig, data_dir: str) -> str:
@@ -70,8 +68,9 @@ class SongGatewayService(ServiceBase):
                     )
 
         env: dict[str, str] = {
-            # Every name below is read by app/server.py or app/worker.py; a
-            # variable set here and read nowhere is a knob that does nothing.
+            # Every name below is one of Batuta's settings
+            # (docs/configuration.md there); BATUTA_SETTINGS in the tests
+            # keeps this list honest.
             "PORT": str(port),
             "ENGINES": ",".join(cfg.engines),
             "DEFAULT_ENGINE": cfg.default_engine,
@@ -92,7 +91,7 @@ class SongGatewayService(ServiceBase):
 
         service: dict[str, Any] = {
             "image": self.docker_image,
-            "build": {"context": "./dockerfiles/song-gateway"},
+            "build": {"context": f"https://github.com/michael-borck/batuta.git#{self.batuta_ref}"},
             "container_name": "puente-song-gateway",
             # Run as the operator so weights and outputs in the bind mounts
             # stay theirs. A root container would leave root-owned files in a

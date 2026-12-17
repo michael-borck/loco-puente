@@ -41,7 +41,7 @@ that takes, and how few are currently default-on.
 | **voice** | Voicebox | off | yes | The active TTS, voice cloning included (~5.6 GB) |
 | | Speaches | off | yes | Whisper STT + Kokoro TTS, OpenAI-compatible |
 | **song** | ACE-Step | off | yes | Lyrics to song, ~4.7 GB ([docs](ace-step-api.md)) |
-| | Song gateway | off | yes | ACE-Step's API in front of ACE-Step, YuE2 and HeartMuLa; pick with `model` ([docs](song-gateway.md)) |
+| | Song gateway (Batuta) | off | yes | ACE-Step's API in front of ACE-Step, YuE2 and HeartMuLa; pick with `model` ([docs](song-gateway.md), [Batuta](https://github.com/michael-borck/batuta)) |
 | | MusicGen | off | yes | **Legacy** catalog entry; instrumental audio, GPL-3.0 image |
 | **search** | SearXNG | **on** | no | Private meta-search. The one catalog entry that is default-on |
 
