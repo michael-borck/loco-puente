@@ -59,6 +59,16 @@ class SongGatewayService(ServiceBase):
                 f"song_gateway.engines {cfg.engines}"
             )
 
+        if cfg.fallback_gpu:
+            # Both cards are visible in the container, so the gateway pins each
+            # engine by UUID. An index would be the container's own numbering.
+            for label, value in (("gpu", cfg.gpu), ("fallback_gpu", cfg.fallback_gpu)):
+                if not str(value or "").startswith("GPU-"):
+                    raise ValueError(
+                        f"song_gateway.{label} must be a GPU UUID (GPU-...) when fallback_gpu "
+                        f"is set, got {value!r}. `nvidia-smi -L` lists them."
+                    )
+
         env: dict[str, str] = {
             # Every name below is read by app/server.py or app/worker.py; a
             # variable set here and read nowhere is a knob that does nothing.
@@ -71,6 +81,12 @@ class SongGatewayService(ServiceBase):
             "RETENTION_HOURS": str(cfg.retention_hours),
             "YUE2_BUDGET_GIB": str(cfg.yue2_budget_gib),
             "HEARTMULA_LAZY_LOAD": "true" if cfg.heartmula_lazy_load else "false",
+            "PRIMARY_GPU": str(cfg.gpu) if str(cfg.gpu or "").startswith("GPU-") else "",
+            "FALLBACK_GPU": cfg.fallback_gpu or "",
+            "FALLBACK_ENGINES": ",".join(cfg.fallback_engines),
+            "FALLBACK_MARGIN_GB": str(cfg.fallback_margin_gb),
+            "FALLBACK_AFTER_SECS": str(cfg.fallback_after),
+            "HOST_PROC": "/host/proc",
         }
         env.update(cfg.environment)
 
@@ -86,6 +102,11 @@ class SongGatewayService(ServiceBase):
             "volumes": [
                 f"{self._models_dir(cfg, data_dir)}:/models",
                 f"{data_dir}/song-gateway/data:/data",
+                # Read-only, so a "waiting for VRAM" message can name what holds
+                # it: nvidia-smi reports host PIDs, and this is how the gateway
+                # reads their command lines. It exposes every host process's
+                # command line (not its environment) to this container.
+                "/proc:/host/proc:ro",
             ],
             "environment": env,
             "restart": "unless-stopped",
@@ -105,6 +126,9 @@ class SongGatewayService(ServiceBase):
             service["depends_on"] = ["ace-step"]
 
         deploy = self.gpu_reservation(cfg.gpu)
+        if deploy and cfg.fallback_gpu:
+            device = deploy["resources"]["reservations"]["devices"][0]
+            device["device_ids"] = [str(cfg.gpu), cfg.fallback_gpu]
         if deploy:
             service["deploy"] = deploy
 

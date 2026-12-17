@@ -108,11 +108,28 @@ ACE-Step unchanged.
   host memory comes back.
 - **Idle unload** after `idle_unload` seconds (default 300) gives back the VRAM
   and 6 to 9 GB of host RAM.
-- **Free-VRAM check before loading.** Voicebox (~5.6 GB) and Docling share the
-  4060 Ti. Before loading, the gateway waits up to `vram_wait` seconds for the
-  engine's need (YuE2 9 GB, HeartMuLa 14 GB), showing it in `progress_text`, then
-  fails with a message naming the shortfall rather than running out of memory
-  mid-song. HeartMuLa will usually only fit while Voicebox is unloaded.
+- **Free-VRAM check before loading, naming who holds it.** Voicebox (~5.6 GB)
+  and Docling share the 4060 Ti. Before loading, the gateway waits up to
+  `vram_wait` seconds (default 600, checking every 10 s) for the engine's need
+  (YuE2 9 GB, HeartMuLa 14 GB). `progress_text` says what it is waiting on:
+  `waiting for 9 GB free VRAM on the RTX 4060 Ti (3.3 GB free; held by Voicebox 5.6 GB, Docling 1.2 GB)`.
+  If it times out, the error names the holders on both cards. Holders are named
+  by reading host process command lines through a read-only `/proc` mount
+  (nvidia-smi reports host PIDs the container cannot otherwise see). That mount
+  exposes every host process's command line, not its environment, to this
+  container.
+- **It never waits on itself.** Local jobs run one at a time, and a request for
+  the other engine unloads the current one first. The wait is only ever for other
+  services. ACE-Step songs never wait here; they run on ACE-Step's card.
+- **Borrowing the 3090 (`fallback_gpu`).** The container sees both cards and pins
+  each engine to one by UUID. After `fallback_after` seconds (60) of waiting for
+  the primary, an engine in `fallback_engines` (YuE2 only by default) may load on
+  the fallback, if it leaves `fallback_margin_gb` (4) free there. The margin is
+  for ComfyUI, which sizes its work by what is free when its next job starts.
+  HeartMuLa's 14 GB is not allowed by default. An engine loaded on the fallback
+  stays there until it idles out (`idle_unload`) or the other engine is wanted.
+  Verified 2026-12-17: with 12 GB occupied on the 4060 Ti, a YuE2 request waited
+  60 s, then loaded on the 3090 and finished (`/health` reports `loaded_gpu`).
 - **Outputs are kept `retention_hours`** (24) and forgotten on restart: the task
   table is in memory.
 
@@ -132,6 +149,10 @@ ACE-Step unchanged.
     # retention_hours: 24
     # yue2_budget_gib: 14
     # heartmula_lazy_load: true   # false keeps both modules resident: faster, more VRAM
+    fallback_gpu: GPU-<uuid>      # optional second card; both must be UUIDs
+    # fallback_engines: [yue2]
+    # fallback_margin_gb: 4
+    # fallback_after: 60
 ```
 
 Weights download on first use into `models_dir` (`hf/` for YuE2's Hugging Face

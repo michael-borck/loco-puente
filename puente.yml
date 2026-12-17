@@ -138,6 +138,9 @@ services:
     gpu: GPU-ce79654c-917a-e928-ad48-aca7c8014f47
     engines: [acestep, yue2, heartmula]
     default_engine: acestep
+    # Borrow the 3090 for YuE2 only, after 60 s waiting for the 4060 Ti, and
+    # only with 4 GB left over for ComfyUI (docs/song-gateway.md).
+    fallback_gpu: GPU-15c8ed7d-e0dd-a4d8-530d-a46c78f3720f
     # Weights (~28 GB) in the default {data_dir}/song-gateway/models, on NVMe:
     # HeartMuLa re-reads 21 GB per song, and /mnt/data is a spinning disk.
   comfyui:

@@ -51,6 +51,15 @@ JOB_TIMEOUT_SECS = float(os.environ.get("JOB_TIMEOUT_SECS", "3600"))
 RETENTION_HOURS = float(os.environ.get("RETENTION_HOURS", "24"))
 OUTPUT_DIR = Path(os.environ.get("OUTPUT_DIR", "/data/outputs")).resolve()
 WORKER = Path(__file__).parent / "worker.py"
+#: The card the engines load on, and an optional borrowed card for when it is
+#: full. UUIDs, because both are visible in this container and an index would
+#: be the container's own numbering.
+PRIMARY_GPU = os.environ.get("PRIMARY_GPU", "")
+FALLBACK_GPU = os.environ.get("FALLBACK_GPU", "")
+FALLBACK_ENGINES = {e.strip() for e in os.environ.get("FALLBACK_ENGINES", "yue2").split(",") if e.strip()}
+FALLBACK_MARGIN_GB = float(os.environ.get("FALLBACK_MARGIN_GB", "4"))
+FALLBACK_AFTER_SECS = float(os.environ.get("FALLBACK_AFTER_SECS", "60"))
+HOST_PROC = os.environ.get("HOST_PROC", "/host/proc")
 PYTHONS = {
     "yue2": os.environ.get("YUE2_PYTHON", "/opt/yue2/.venv/bin/python"),
     "heartmula": os.environ.get("HEARTMULA_PYTHON", "/opt/heartmula/.venv/bin/python"),
@@ -66,22 +75,55 @@ def log(msg: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def free_vram_gb() -> float | None:
-    """Free memory on this container's GPU, or None if it cannot be read.
+async def _smi(*query: str) -> list[list[str]]:
+    proc = await asyncio.create_subprocess_exec(
+        "nvidia-smi", *query, "--format=csv,noheader,nounits",
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    out, _ = await asyncio.wait_for(proc.communicate(), 10)
+    return [[c.strip() for c in line.split(",")] for line in out.decode().splitlines() if line.strip()]
 
-    Other services share the card (Voicebox and Docling on the 4060 Ti), so
-    the gateway asks the driver rather than assuming the card is its own.
+
+def _cmdline(pid: str) -> str:
+    """A host process's command line, through the read-only /proc mount.
+
+    nvidia-smi in a container reports host PIDs, which this container cannot
+    otherwise see. Without the mount every holder is just "process <pid>".
     """
     try:
-        proc = await asyncio.create_subprocess_exec(
-            "nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        )
-        out, _ = await asyncio.wait_for(proc.communicate(), 10)
-        values = [float(v) for v in out.decode().split()]
-        return min(values) / 1024 if values else None
+        raw = (Path(HOST_PROC) / pid / "cmdline").read_bytes()
+        return raw.replace(b"\0", b" ").decode(errors="replace").strip()
+    except OSError:
+        return ""
+
+
+async def gpu_states() -> dict[str, core.GpuState]:
+    """Free memory and holders for each card this container can see, by UUID.
+
+    Other services share the cards (Voicebox and Docling on the 4060 Ti,
+    ComfyUI, Ollama and ACE-Step on the 3090), so the gateway asks the driver
+    rather than assuming a card is its own. Empty if the driver cannot be read.
+    """
+    try:
+        cards = await _smi("--query-gpu=uuid,name,memory.free")
+        apps = await _smi("--query-compute-apps=gpu_uuid,pid,used_memory")
     except Exception:
-        return None
+        return {}
+    states = {
+        uuid: core.GpuState(uuid=uuid, name=name.replace("NVIDIA GeForce ", ""),
+                            free_gb=float(free) / 1024)
+        for uuid, name, free in (row[:3] for row in cards if len(row) >= 3)
+    }
+    for row in apps:
+        if len(row) < 3 or row[0] not in states:
+            continue
+        uuid, pid, used = row[:3]
+        try:
+            gb = float(used) / 1024
+        except ValueError:
+            continue
+        states[uuid].holders.append((core.owner_name(_cmdline(pid), int(pid)), gb))
+    return states
 
 
 # ---------------------------------------------------------------------------
@@ -92,15 +134,22 @@ async def free_vram_gb() -> float | None:
 class Worker:
     """One engine process and its event stream."""
 
-    def __init__(self, engine: str, proc: asyncio.subprocess.Process):
+    def __init__(self, engine: str, proc: asyncio.subprocess.Process, gpu: str = "", gpu_name: str = ""):
         self.engine = engine
         self.proc = proc
+        self.gpu = gpu
+        self.gpu_name = gpu_name
         self.last_used = time.monotonic()
 
     @classmethod
-    async def start(cls, engine: str) -> "Worker":
+    async def start(cls, engine: str, gpu: str = "", gpu_name: str = "") -> "Worker":
+        env = dict(os.environ)
+        if gpu:
+            # The engine sees exactly one card, as cuda:0, whichever was chosen.
+            env["CUDA_VISIBLE_DEVICES"] = gpu
         proc = await asyncio.create_subprocess_exec(
             PYTHONS[engine], str(WORKER), engine,
+            env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             # Worker diagnostics (load progress, tracebacks) go straight to the
@@ -109,7 +158,7 @@ class Worker:
             # A song model's state is not worth a 64 KiB line limit.
             limit=1 << 20,
         )
-        worker = cls(engine, proc)
+        worker = cls(engine, proc, gpu, gpu_name)
         event = await worker.next_event(LOAD_TIMEOUT_SECS)
         if event.get("event") != "ready":
             await worker.stop()
@@ -196,26 +245,44 @@ class EngineManager:
             self.worker = None
             await asyncio.sleep(2)  # let the driver release the old context
 
-        need = core.ENGINES[engine].vram_gb
-        deadline = time.monotonic() + VRAM_WAIT_SECS
+        spec = core.ENGINES[engine]
+        started = time.monotonic()
         while True:
-            free = await free_vram_gb()
-            if free is None or free >= need:
+            states = await gpu_states()
+            primary = states.get(PRIMARY_GPU) or (next(iter(states.values())) if states else None)
+            fallback = states.get(FALLBACK_GPU) if FALLBACK_GPU else None
+            if fallback is not None and primary is not None and fallback.uuid == primary.uuid:
+                fallback = None
+            waited = time.monotonic() - started
+            choice = core.choose_gpu(
+                engine, primary, fallback, fallback_engines=FALLBACK_ENGINES,
+                margin_gb=FALLBACK_MARGIN_GB, waited=waited, fallback_after=FALLBACK_AFTER_SECS,
+            )
+            if choice is not None:
+                card = primary if choice == "primary" else fallback
                 break
-            if time.monotonic() > deadline:
-                raise RuntimeError(
-                    f"{core.ENGINES[engine].label} needs about {need:.0f} GB of free VRAM, "
-                    f"but only {free:.1f} GB has been free for {VRAM_WAIT_SECS:.0f} s. "
-                    "Another service on this GPU is holding it."
-                )
-            task.progress_text = f"waiting for {need:.0f} GB free VRAM ({free:.1f} GB free now)"
+            if waited > VRAM_WAIT_SECS:
+                raise RuntimeError(core.vram_shortfall_message(
+                    engine, primary, fallback, fallback_engines=FALLBACK_ENGINES,
+                    margin_gb=FALLBACK_MARGIN_GB, waited=waited,
+                ))
+            task.progress_text = (
+                f"waiting for {spec.vram_gb:.0f} GB free VRAM on the {primary.name} "
+                f"({primary.free_gb:.1f} GB free; held by {core.describe_holders(primary.holders)})"
+            )
             await asyncio.sleep(10)
 
+        where = f" on the {card.name}" if card else ""
+        if choice == "fallback":
+            log(f"{primary.name} full ({primary.free_gb:.1f} GB free); using fallback {card.name}")
         task.stage = "loading"
-        task.progress_text = f"loading {core.ENGINES[engine].label} (about a minute; longer on first use)"
-        log(f"loading {engine}")
+        task.progress_text = f"loading {spec.label}{where} (about a minute; longer on first use)"
+        log(f"loading {engine}{where}")
         t0 = time.monotonic()
-        self.worker = await Worker.start(engine)
+        # If the driver could not be read, still pin to the primary: with both
+        # cards visible, an unpinned engine would land on whichever is cuda:0.
+        self.worker = await Worker.start(engine, card.uuid if card else PRIMARY_GPU,
+                                         card.name if card else "")
         log(f"{engine} ready in {time.monotonic() - t0:.0f}s")
 
     async def _run_task(self, task: core.Task) -> None:
@@ -435,6 +502,7 @@ async def health() -> Response:
         "engines": sorted(ENABLED),
         "default_engine": DEFAULT_ENGINE,
         "loaded_engine": manager.loaded,
+        "loaded_gpu": manager.worker.gpu_name if manager.loaded else None,
         "busy": manager.busy,
         "queue": manager.queue.qsize(),
     }

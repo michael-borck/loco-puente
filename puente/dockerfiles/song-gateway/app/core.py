@@ -320,6 +320,119 @@ def engine_listing(enabled: set[str], loaded: str | None) -> list[dict[str, Any]
     return out
 
 
+# ---------------------------------------------------------------------------
+# GPUs: who holds the memory, and which card to load on
+# ---------------------------------------------------------------------------
+
+#: Command-line fragments of GPU processes on this host -> the service they are.
+#: First match wins, so specific patterns come before general ones. Taken from
+#: the processes actually running on the Puente host (2026-12-17).
+GPU_OWNERS: list[tuple[str, str]] = [
+    ("worker.py yue2", "song gateway (YuE2)"),
+    ("worker.py heartmula", "song gateway (HeartMuLa)"),
+    ("acestep.api_server", "ACE-Step"),
+    ("--port 8188", "ComfyUI"),
+    ("comfyui", "ComfyUI"),
+    ("backend.main:app", "Voicebox"),
+    ("voicebox", "Voicebox"),
+    ("docling-serve", "Docling"),
+    ("speaches", "Speaches"),
+    ("ollama", "Ollama"),
+    ("llama-server", "llama.cpp"),
+    ("local-ai", "LocalAI"),
+]
+
+
+def owner_name(cmdline: str, pid: int | None = None) -> str:
+    """The service a GPU process belongs to, from its command line."""
+    low = cmdline.lower()
+    for pattern, name in GPU_OWNERS:
+        if pattern.lower() in low:
+            return name
+    exe = cmdline.split(" ", 1)[0].rsplit("/", 1)[-1] if cmdline.strip() else ""
+    if exe:
+        return exe
+    return f"process {pid}" if pid is not None else "an unknown process"
+
+
+@dataclass
+class GpuState:
+    uuid: str
+    name: str
+    free_gb: float
+    #: (service, GB) for each GPU process, from nvidia-smi and host /proc.
+    holders: list[tuple[str, float]] = field(default_factory=list)
+
+
+def describe_holders(holders: list[tuple[str, float]]) -> str:
+    """'Voicebox 5.6 GB, Docling 1.2 GB', largest first, one entry per service."""
+    totals: dict[str, float] = {}
+    for name, gb in holders:
+        totals[name] = totals.get(name, 0.0) + gb
+    if not totals:
+        return "no process the driver will name"
+    return ", ".join(f"{n} {gb:.1f} GB" for n, gb in sorted(totals.items(), key=lambda x: -x[1]))
+
+
+def choose_gpu(
+    engine: str,
+    primary: GpuState | None,
+    fallback: GpuState | None,
+    *,
+    fallback_engines: set[str],
+    margin_gb: float,
+    waited: float,
+    fallback_after: float,
+) -> str | None:
+    """'primary', 'fallback', or None to keep waiting.
+
+    The primary card is used whenever the engine fits. The fallback is a
+    borrowed card (on this host the 3090, which ComfyUI works), so it is used
+    only for engines allowed there, only after waiting `fallback_after`
+    seconds for the primary, and only with `margin_gb` left over, because the
+    card's owner sizes its own work by what is free when its next job starts.
+    """
+    need = ENGINES[engine].vram_gb
+    if primary is None or primary.free_gb >= need:
+        return "primary"
+    if (
+        fallback is not None
+        and engine in fallback_engines
+        and waited >= fallback_after
+        and fallback.free_gb >= need + margin_gb
+    ):
+        return "fallback"
+    return None
+
+
+def vram_shortfall_message(
+    engine: str,
+    primary: GpuState,
+    fallback: GpuState | None,
+    *,
+    fallback_engines: set[str],
+    margin_gb: float,
+    waited: float,
+) -> str:
+    """Why an engine could not load, naming what holds the memory."""
+    spec = ENGINES[engine]
+    msg = (
+        f"{spec.label} needs about {spec.vram_gb:.0f} GB of free VRAM. "
+        f"The {primary.name} has had only {primary.free_gb:.1f} GB free for {waited:.0f} s; "
+        f"held by {describe_holders(primary.holders)}."
+    )
+    if fallback is not None:
+        if engine in fallback_engines:
+            msg += (
+                f" The {fallback.name} fallback had {fallback.free_gb:.1f} GB free and needs "
+                f"{spec.vram_gb + margin_gb:.0f} GB (with {margin_gb:.0f} GB left for its own work); "
+                f"held by {describe_holders(fallback.holders)}."
+            )
+        else:
+            msg += f" {spec.label} is not allowed on the {fallback.name} fallback."
+    return msg
+
+
 ACESTEP_LISTING = {
     "id": ACESTEP,
     "object": "model",

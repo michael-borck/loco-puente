@@ -390,6 +390,20 @@ class SongGatewayConfig(ServiceConfig):
     #: HeartMuLa loads each module only while it is needed. Off keeps both
     #: resident: faster repeat songs, but more VRAM than a shared 16 GB card has.
     heartmula_lazy_load: bool = True
+    #: A second card to borrow when `gpu` lacks room, as a UUID (both cards are
+    #: then visible in the container, so indexes would be ambiguous). None =
+    #: only ever use `gpu`. On this host it is the 3090, which ComfyUI works,
+    #: hence the restrictions below.
+    fallback_gpu: str | None = None
+    #: Engines allowed on the fallback. YuE2 (9 GB) only by default: HeartMuLa's
+    #: 14 GB would leave a shared 24 GB card's owner too little.
+    fallback_engines: list[Literal["yue2", "heartmula"]] = Field(default_factory=lambda: ["yue2"])
+    #: GB that must stay free on the fallback after loading. ComfyUI decides how
+    #: much model to keep in VRAM by what is free when its next job starts.
+    fallback_margin_gb: int = 4
+    #: Seconds to wait for `gpu` before trying the fallback. The full wait
+    #: (vram_wait) still applies before a request fails.
+    fallback_after: int = 60
 
 
 class SpeachesConfig(ServiceConfig):

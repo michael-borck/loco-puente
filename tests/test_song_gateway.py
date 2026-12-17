@@ -226,3 +226,119 @@ def test_engine_listing_reports_what_each_engine_ignores():
     assert listing["yue2"]["loaded"] is True
     assert listing["yue2"]["capabilities"]["duration"] is False
     assert listing["heartmula"]["capabilities"]["sample_query"] is False
+
+
+# --------------------------------------------------------------------------
+# GPUs: naming holders, choosing a card
+# --------------------------------------------------------------------------
+
+G4060 = "GPU-ce79654c-917a-e928-ad48-aca7c8014f47"
+G3090 = "GPU-15c8ed7d-e0dd-a4d8-530d-a46c78f3720f"
+
+
+def test_holders_are_named_from_real_command_lines():
+    """Command lines as they appear on the Puente host (2026-12-17)."""
+    seen = {
+        "python3 ./main.py --listen 0.0.0.0 --port 8188 --disable-auto-launch": "ComfyUI",
+        "/app/.venv/bin/python -m acestep.api_server --host 0.0.0.0 --port 8002": "ACE-Step",
+        "/usr/local/bin/python3.11 /usr/local/bin/uvicorn backend.main:app --port 17493": "Voicebox",
+        "/opt/app-root/bin/python /opt/app-root/bin/docling-serve run": "Docling",
+        "/home/ubuntu/speaches/.venv/bin/uvicorn --factory speaches.main:create_app": "Speaches",
+        "/usr/local/bin/ollama runner --model /root/.ollama/models/blobs/sha": "Ollama",
+        "/opt/yue2/.venv/bin/python /app/worker.py yue2": "song gateway (YuE2)",
+    }
+    for cmdline, name in seen.items():
+        assert core.owner_name(cmdline) == name, cmdline
+
+
+def test_unknown_holder_falls_back_to_executable_then_pid():
+    assert core.owner_name("/usr/bin/blender -b scene.blend") == "blender"
+    assert core.owner_name("", 4242) == "process 4242"
+
+
+def test_holders_are_summed_per_service_largest_first():
+    text = core.describe_holders([("Docling", 1.2), ("Voicebox", 5.0), ("Voicebox", 0.6)])
+    assert text == "Voicebox 5.6 GB, Docling 1.2 GB"
+
+
+def _card(uuid, free, *holders, name="card"):
+    return core.GpuState(uuid=uuid, name=name, free_gb=free, holders=list(holders))
+
+
+def _choose(engine, primary, fallback, waited=0.0, **kw):
+    opts = dict(fallback_engines={"yue2"}, margin_gb=4.0, fallback_after=60.0)
+    opts.update(kw)
+    return core.choose_gpu(engine, primary, fallback, waited=waited, **opts)
+
+
+def test_primary_used_whenever_the_engine_fits():
+    assert _choose("yue2", _card(G4060, 15.0), _card(G3090, 20.0)) == "primary"
+
+
+def test_unreadable_driver_means_primary_not_a_hang():
+    assert _choose("yue2", None, None) == "primary"
+
+
+def test_fallback_only_after_waiting():
+    full, roomy = _card(G4060, 3.0), _card(G3090, 20.0)
+    assert _choose("yue2", full, roomy, waited=10) is None
+    assert _choose("yue2", full, roomy, waited=61) == "fallback"
+
+
+def test_fallback_needs_the_margin_left_for_its_owner():
+    """9 GB engine + 4 GB margin: 12 GB free on the 3090 is not enough."""
+    full = _card(G4060, 3.0)
+    assert _choose("yue2", full, _card(G3090, 12.0), waited=120) is None
+    assert _choose("yue2", full, _card(G3090, 13.0), waited=120) == "fallback"
+
+
+def test_heartmula_never_borrows_the_fallback_by_default():
+    assert _choose("heartmula", _card(G4060, 3.0), _card(G3090, 23.0), waited=600) is None
+
+
+def test_no_fallback_configured_means_wait():
+    assert _choose("yue2", _card(G4060, 3.0), None, waited=600) is None
+
+
+def test_shortfall_message_names_holders_on_both_cards():
+    msg = core.vram_shortfall_message(
+        "yue2",
+        _card(G4060, 3.1, ("Voicebox", 5.6), ("Docling", 1.2), name="RTX 4060 Ti"),
+        _card(G3090, 8.0, ("ComfyUI", 12.0), name="RTX 3090"),
+        fallback_engines={"yue2"}, margin_gb=4.0, waited=600,
+    )
+    assert "RTX 4060 Ti has had only 3.1 GB free" in msg
+    assert "Voicebox 5.6 GB, Docling 1.2 GB" in msg
+    assert "RTX 3090 fallback had 8.0 GB free and needs 13 GB" in msg
+    assert "ComfyUI 12.0 GB" in msg
+
+
+def test_shortfall_message_says_when_an_engine_may_not_borrow():
+    msg = core.vram_shortfall_message(
+        "heartmula", _card(G4060, 3.0, name="RTX 4060 Ti"), _card(G3090, 20.0, name="RTX 3090"),
+        fallback_engines={"yue2"}, margin_gb=4.0, waited=600,
+    )
+    assert "not allowed on the RTX 3090 fallback" in msg
+
+
+def test_fallback_reserves_both_cards_by_uuid():
+    devices = _svc(gpu=G4060, fallback_gpu=G3090)["deploy"]["resources"]["reservations"]["devices"]
+    assert devices[0]["device_ids"] == [G4060, G3090]
+    env = _svc(gpu=G4060, fallback_gpu=G3090)["environment"]
+    assert env["PRIMARY_GPU"] == G4060 and env["FALLBACK_GPU"] == G3090
+
+
+def test_fallback_refuses_index_gpus():
+    """Both cards visible in the container: an index would be its own numbering."""
+    with pytest.raises(ValueError, match="UUID"):
+        _svc(gpu="1", fallback_gpu=G3090)
+
+
+def test_without_fallback_only_the_primary_is_reserved():
+    devices = _svc(gpu=G4060)["deploy"]["resources"]["reservations"]["devices"]
+    assert devices[0]["device_ids"] == [G4060]
+    assert _svc(gpu=G4060)["environment"]["FALLBACK_GPU"] == ""
+
+
+def test_host_proc_is_mounted_read_only():
+    assert "/proc:/host/proc:ro" in _svc()["volumes"]
