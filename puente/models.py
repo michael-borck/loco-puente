@@ -350,27 +350,33 @@ class AceStepConfig(ServiceConfig):
     build_ref: str | None = None
 
 
+SongEngine = Literal["acestep", "yue2", "heartmula", "stable-audio", "stable-audio-fast"]
+LocalSongEngine = Literal["yue2", "heartmula", "stable-audio", "stable-audio-fast"]
+
+
 class SongGatewayConfig(ServiceConfig):
-    """One song API, three engines: ACE-Step, YuE2 and HeartMuLa.
+    """One music API (Batuta), five engines: ACE-Step, YuE2 and HeartMuLa for
+    songs; Stable Audio 3 Medium and Small for instrumentals.
 
     Speaks ACE-Step's REST API, so a client written for ACE-Step (Canturia)
     chooses an engine by sending ``model: yue2`` and changes nothing else.
-    ACE-Step requests are proxied to the ace_step service. YuE2 and HeartMuLa
-    run in this container, one loaded at a time, on this service's ``gpu``.
+    ACE-Step requests are proxied to the ace_step service. The others run in
+    this container, one loaded at a time, on this service's ``gpu``.
 
-    Measured on an RTX 4060 Ti 16 GB (2026-12-17), one 80 s song:
-    YuE2 107 s, 8.3 GB peak VRAM; HeartMuLa 422 s, 13.2 GB. Pin it to a card
-    with that much free, and not to the one ComfyUI works.
+    Measured on an RTX 4060 Ti 16 GB (2026-12-17): YuE2 107 s for an 80 s
+    song, 8.3 GB peak VRAM; HeartMuLa 422 s, 13.2 GB; Stable Audio 3 Medium
+    1 s for 30 s of music, 5.1 GB; Small 0.5 s, 1.7 GB. Pin it to a card with
+    that much free, and not to the one ComfyUI works.
     """
 
     install_method: Literal["docker", "native", "external"] = "docker"
     #: Which engines the gateway offers. "acestep" needs the ace_step service.
-    engines: list[Literal["acestep", "yue2", "heartmula"]] = Field(
-        default_factory=lambda: ["acestep", "yue2", "heartmula"]
+    engines: list[SongEngine] = Field(
+        default_factory=lambda: ["acestep", "yue2", "heartmula", "stable-audio", "stable-audio-fast"]
     )
     #: Engine for requests that name none. "acestep" keeps an ACE-Step
     #: client's behaviour unchanged when it is pointed at the gateway.
-    default_engine: Literal["acestep", "yue2", "heartmula"] = "acestep"
+    default_engine: SongEngine = "acestep"
     #: Where ACE-Step answers, from inside the compose network.
     acestep_url: str = "http://ace-step:8002"
     #: Seconds a local engine stays loaded after its last song. Unloading gives
@@ -381,8 +387,10 @@ class SongGatewayConfig(ServiceConfig):
     vram_wait: int = 600
     #: Hours generated songs stay downloadable.
     retention_hours: int = 24
-    #: Weights cache (about 20 GB for both engines). None = {data_dir}/song-gateway/models.
-    #: Absolute path; point it at a large data disk.
+    #: Weights cache (about 42 GB for all four local engines). None =
+    #: {data_dir}/song-gateway/models. Absolute path; keep it on an SSD.
+    #: Stable Audio's repos are gated: put its Hugging Face cache here by hand
+    #: (docs/song-gateway.md), so the service needs no token.
     models_dir: str | None = None
     #: YuE2's memory budget in GiB. Its allocator stays under this; at 12 or
     #: below it also decodes in smaller windows.
@@ -397,7 +405,7 @@ class SongGatewayConfig(ServiceConfig):
     fallback_gpu: str | None = None
     #: Engines allowed on the fallback. YuE2 (9 GB) only by default: HeartMuLa's
     #: 14 GB would leave a shared 24 GB card's owner too little.
-    fallback_engines: list[Literal["yue2", "heartmula"]] = Field(default_factory=lambda: ["yue2"])
+    fallback_engines: list[LocalSongEngine] = Field(default_factory=lambda: ["yue2"])
     #: GB that must stay free on the fallback after loading. ComfyUI decides how
     #: much model to keep in VRAM by what is free when its next job starts.
     fallback_margin_gb: int = 4

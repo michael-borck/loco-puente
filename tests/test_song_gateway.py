@@ -82,6 +82,16 @@ def test_default_engine_must_be_offered():
         _svc(engines=["yue2"], default_engine="acestep")
 
 
+def test_instrumental_engines_are_offered_by_default():
+    env = _svc()["environment"]
+    assert env["ENGINES"].split(",") == ["acestep", "yue2", "heartmula", "stable-audio", "stable-audio-fast"]
+
+
+def test_unknown_engine_is_refused():
+    with pytest.raises(ValueError):
+        _svc(engines=["musicgen"])
+
+
 def test_ace_step_dependency_dropped_when_ace_step_is_off():
     compose = generate_compose(_only(song_gateway={"enabled": True}, ace_step={"enabled": False}))
     assert "depends_on" not in compose["services"]["song-gateway"]

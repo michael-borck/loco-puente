@@ -1,4 +1,5 @@
-"""Song gateway: Batuta, one ACE-Step-shaped API in front of three song engines.
+"""Song gateway: Batuta, one ACE-Step-shaped API in front of song and
+instrumental engines (ACE-Step, YuE2, HeartMuLa, Stable Audio 3 Medium and Small).
 
 Batuta (https://github.com/michael-borck/batuta, batuta.borck.dev) started
 here and is now its own project. Puente builds it from a pinned commit and
@@ -19,6 +20,11 @@ Measured on an RTX 4060 Ti 16 GB, one 80 s song (2026-12-17):
     YuE2        107 s   8.3 GB peak VRAM   9.1 GB host RAM   CC-BY-NC-4.0 weights
     HeartMuLa   422 s  13.2 GB peak VRAM   6.6 GB host RAM   Apache-2.0
     ACE-Step     23 s  (warm, on the 3090, proxied)          MIT
+
+and for 30 s of instrumental music:
+
+    Stable Audio 3 Medium  1.0 s  5.1 GB peak VRAM   Stability AI Community License
+    Stable Audio 3 Small   0.5 s  1.7 GB peak VRAM   Stability AI Community License
 """
 
 from __future__ import annotations
@@ -40,7 +46,7 @@ class SongGatewayService(ServiceBase):
     # Built from Batuta's repo at a pinned commit (ADR 0009: a published
     # artifact must not drift with a branch). Not yet on GHCR: the image is
     # about 9 GB, two CUDA torch stacks, and only useful with 9-14 GB of VRAM.
-    batuta_ref = "653dd937c86c4f4b28ac85279a8b228380f8eec8"
+    batuta_ref = "a47fe48b79a097493279496339e8be8cf665f50f"
     docker_image = f"batuta:{batuta_ref[:12]}"
     requires_gpu = True
 

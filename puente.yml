@@ -136,7 +136,7 @@ services:
     enabled: true
     port: 8003
     gpu: GPU-ce79654c-917a-e928-ad48-aca7c8014f47
-    engines: [acestep, yue2, heartmula]
+    engines: [acestep, yue2, heartmula, stable-audio, stable-audio-fast]
     default_engine: acestep
     # Borrow the 3090 for YuE2 only, after 60 s waiting for the 4060 Ti, and
     # only with 4 GB left over for ComfyUI (docs/song-gateway.md).
@@ -145,10 +145,14 @@ services:
     # HeartMuLa re-reads 21 GB per song, and /mnt/data is a spinning disk.
     # Public API for Canturia and other ACE-Step clients off the LAN. Bearer,
     # like the other API hosts; the token is SONG_TOKEN in caddy/.env.
+    # music.* is the name to use (songs and instrumentals); song.* is an alias.
     proxy:
-      host: song.locopuente.org
-      auth: bearer
-      token_env: SONG_TOKEN
+      - host: music.locopuente.org
+        auth: bearer
+        token_env: SONG_TOKEN
+      - host: song.locopuente.org
+        auth: bearer
+        token_env: SONG_TOKEN
   comfyui:
     enabled: true
     install_method: docker
@@ -341,16 +345,8 @@ services:
     managed: true
     environment: {}
     review: true
-    proxy:
-      host: musicgen.locopuente.org
-      auth: basic
-      token_env: null
-      basic_group: null
-      forward_user_header: null
-      port: 7860
-      upstream: null
-      offline_page: null
-      cors_origins: null
+    # No proxy: musicgen.locopuente.org pointed at nothing (the service is off).
+    # Instrumentals go through the song gateway at music.locopuente.org.
   swarmui:
     enabled: true
     install_method: docker
