@@ -29,7 +29,11 @@ client ──(ACE-Step API, model: "yue2")──► song-gateway :8003 (Batuta)
 - **Holders are named** through a read-only `/proc` mount, so a wait says
   `held by Voicebox 5.6 GB, Docling 1.2 GB`. That mount exposes every host
   process's command line (not its environment) to the container.
-- **No API key**: LAN only, like ACE-Step on :8002.
+- **Public at `https://song.locopuente.org`**, bearer-gated by Caddy
+  (`SONG_TOKEN` in `caddy/.env`; a copy in `~/.puente/song.token`). DNS-only
+  record, so Caddy holds the certificate and long downloads avoid Cloudflare's
+  100 s limit. On the LAN, `:8003` stays open with no token, like ACE-Step on
+  `:8002`, which is not published at all.
 
 ## Config
 

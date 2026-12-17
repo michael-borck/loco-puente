@@ -143,6 +143,12 @@ services:
     fallback_gpu: GPU-15c8ed7d-e0dd-a4d8-530d-a46c78f3720f
     # Weights (~28 GB) in the default {data_dir}/song-gateway/models, on NVMe:
     # HeartMuLa re-reads 21 GB per song, and /mnt/data is a spinning disk.
+    # Public API for Canturia and other ACE-Step clients off the LAN. Bearer,
+    # like the other API hosts; the token is SONG_TOKEN in caddy/.env.
+    proxy:
+      host: song.locopuente.org
+      auth: bearer
+      token_env: SONG_TOKEN
   comfyui:
     enabled: true
     install_method: docker
