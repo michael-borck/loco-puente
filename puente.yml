@@ -145,12 +145,8 @@ services:
     # HeartMuLa re-reads 21 GB per song, and /mnt/data is a spinning disk.
     # Public API for Canturia and other ACE-Step clients off the LAN. Bearer,
     # like the other API hosts; the token is SONG_TOKEN in caddy/.env.
-    # music.* is the name to use (songs and instrumentals); song.* is an alias.
     proxy:
       - host: music.locopuente.org
-        auth: bearer
-        token_env: SONG_TOKEN
-      - host: song.locopuente.org
         auth: bearer
         token_env: SONG_TOKEN
   comfyui:

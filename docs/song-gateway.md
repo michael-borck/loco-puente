@@ -56,10 +56,11 @@ The instrumental bake-off (2026-12-17) also tried MusicGen Large: 73 s per 30 s,
   License is free under US$1M revenue, but a service that offers the model to
   others must show "Powered by Stability AI". `/v1/models` returns it as each
   engine's `attribution`; Canturia should display it.
-- **Public at `https://music.locopuente.org`** (and `song.locopuente.org`, an
-  alias), bearer-gated by Caddy (`SONG_TOKEN` in `caddy/.env`; a copy in
-  `~/.puente/song.token`). `musicgen.locopuente.org` was retired the same day:
-  it pointed at the disabled `musicgen` service. DNS-only
+- **Public at `https://music.locopuente.org`**, bearer-gated by Caddy
+  (`SONG_TOKEN` in `caddy/.env`; a copy in `~/.puente/song.token`). The
+  original name, `song.locopuente.org`, was retired the same day, as was
+  `musicgen.locopuente.org`, which pointed at the disabled `musicgen` service.
+  DNS-only
   record, so Caddy holds the certificate and long downloads avoid Cloudflare's
   100 s limit. On the LAN, `:8003` stays open with no token, like ACE-Step on
   `:8002`, which is not published at all.
