@@ -46,4 +46,5 @@ noise on the website.
 | `voicebox-api.md` | The **active** TTS service (port 17493) |
 | `chatterbox-api.md` | **Retired.** Kept for the CUDA/GPU-pinning notes |
 | `ace-step-api.md` | Song generation (ACE-Step 1.5), and why not YuE |
+| `song-gateway.md` | The song gateway, Batuta: how Puente runs it on this host (the API and bake-off are in Batuta's repo) |
 | `student-ai-options.md` | Student-facing guide to the four AI options |

@@ -350,6 +350,70 @@ class AceStepConfig(ServiceConfig):
     build_ref: str | None = None
 
 
+SongEngine = Literal["acestep", "yue2", "heartmula", "stable-audio", "stable-audio-fast"]
+LocalSongEngine = Literal["yue2", "heartmula", "stable-audio", "stable-audio-fast"]
+
+
+class SongGatewayConfig(ServiceConfig):
+    """One music API (Batuta), five engines: ACE-Step, YuE2 and HeartMuLa for
+    songs; Stable Audio 3 Medium and Small for instrumentals.
+
+    Speaks ACE-Step's REST API, so a client written for ACE-Step (Canturia)
+    chooses an engine by sending ``model: yue2`` and changes nothing else.
+    ACE-Step requests are proxied to the ace_step service. The others run in
+    this container, one loaded at a time, on this service's ``gpu``.
+
+    Measured on an RTX 4060 Ti 16 GB (2026-12-17): YuE2 107 s for an 80 s
+    song, 8.3 GB peak VRAM; HeartMuLa 422 s, 13.2 GB; Stable Audio 3 Medium
+    1 s for 30 s of music, 5.1 GB; Small 0.5 s, 1.7 GB. Pin it to a card with
+    that much free, and not to the one ComfyUI works.
+    """
+
+    install_method: Literal["docker", "native", "external"] = "docker"
+    #: Which engines the gateway offers. "acestep" needs the ace_step service.
+    engines: list[SongEngine] = Field(
+        default_factory=lambda: ["acestep", "yue2", "heartmula", "stable-audio", "stable-audio-fast"]
+    )
+    #: Engine for requests that name none. "acestep" keeps an ACE-Step
+    #: client's behaviour unchanged when it is pointed at the gateway.
+    default_engine: SongEngine = "acestep"
+    #: Where ACE-Step answers, from inside the compose network.
+    acestep_url: str = "http://ace-step:8002"
+    #: Seconds a local engine stays loaded after its last song. Unloading gives
+    #: back VRAM and 6 to 9 GB of host RAM; reloading costs about a minute.
+    idle_unload: int = 300
+    #: Seconds to wait for enough free VRAM before failing a request, when
+    #: another service on the card is holding it.
+    vram_wait: int = 600
+    #: Hours generated songs stay downloadable.
+    retention_hours: int = 24
+    #: Weights cache (about 42 GB for all four local engines). None =
+    #: {data_dir}/song-gateway/models. Absolute path; keep it on an SSD.
+    #: Stable Audio's repos are gated: put its Hugging Face cache here by hand
+    #: (docs/song-gateway.md), so the service needs no token.
+    models_dir: str | None = None
+    #: YuE2's memory budget in GiB. Its allocator stays under this; at 12 or
+    #: below it also decodes in smaller windows.
+    yue2_budget_gib: int = 14
+    #: HeartMuLa loads each module only while it is needed. Off keeps both
+    #: resident: faster repeat songs, but more VRAM than a shared 16 GB card has.
+    heartmula_lazy_load: bool = True
+    #: A second card to borrow when `gpu` lacks room, as a UUID (both cards are
+    #: then visible in the container, so indexes would be ambiguous). None =
+    #: only ever use `gpu`. On this host it is the 3090, which ComfyUI works,
+    #: hence the restrictions below.
+    fallback_gpu: str | None = None
+    #: Engines allowed on the fallback. YuE2 (9 GB) only by default: HeartMuLa's
+    #: 14 GB would leave a shared 24 GB card's owner too little.
+    fallback_engines: list[LocalSongEngine] = Field(default_factory=lambda: ["yue2"])
+    #: GB that must stay free on the fallback after loading. ComfyUI decides how
+    #: much model to keep in VRAM by what is free when its next job starts.
+    fallback_margin_gb: int = 4
+    #: Seconds to wait for `gpu` before trying the fallback. The full wait
+    #: (vram_wait) still applies before a request fails.
+    fallback_after: int = 60
+
+
 class SpeachesConfig(ServiceConfig):
     models: list[str] = Field(
         default_factory=lambda: [
@@ -437,6 +501,9 @@ class ComfyUIConfig(ServiceConfig):
     install_wav2lip: bool = False  # install Wav2Lip + VideoHelperSuite nodes + ~416MB weight on post_start
     install_liveportrait: bool = False  # install LivePortraitKJ node + ~716MB models + insightface (non-commercial)
     liveportrait_animal: bool = False  # also fetch the ~520MB animal-trained LivePortrait models (needs install_liveportrait)
+    install_ipadapter: bool = False  # install IPAdapter_plus node + ~8.5GB SDXL IP-Adapter/CLIP-vision weights (SwarmUI image prompting)
+    install_qwen_image_edit: bool = False  # Qwen-Image-Edit-2511 Q4_K_M GGUF + Lightning LoRA + encoders (~23GB); reference-image editing
+    install_flux2_klein: bool = False  # FLUX.2 Klein 4B + encoder/VAE (~12GB); fast multi-reference editing, Apache-2.0
     install_wan_s2v: bool = False  # fetch ~22GB Wan2.2-S2V weights (nodes are in ComfyUI core); audio-driven video, works on NON-HUMAN characters
 
 
@@ -458,6 +525,9 @@ class StackConfig(BaseModel):
     )
     ace_step: AceStepConfig = Field(
         default_factory=lambda: AceStepConfig(port=8002, enabled=False)
+    )
+    song_gateway: SongGatewayConfig = Field(
+        default_factory=lambda: SongGatewayConfig(port=8003, enabled=False)
     )
     comfyui: ComfyUIConfig = Field(
         default_factory=lambda: ComfyUIConfig(

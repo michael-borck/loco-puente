@@ -145,6 +145,16 @@ class SwarmUIService(ServiceBase):
                     f"{data_dir}/comfyui-basedir/models/checkpoints:/SwarmUI/Models/Stable-Diffusion",
                     f"{data_dir}/comfyui-basedir/models/loras:/SwarmUI/Models/Lora",
                     f"{data_dir}/comfyui-basedir/models/vae:/SwarmUI/Models/VAE",
+                    # IP-Adapter image prompting: Swarm auto-downloads these into
+                    # its own model root, but the EXTERNAL ComfyUI loads them, so
+                    # both must be the same directory.
+                    f"{data_dir}/comfyui-basedir/models/ipadapter:/SwarmUI/Models/ipadapter",
+                    f"{data_dir}/comfyui-basedir/models/clip_vision:/SwarmUI/Models/clip_vision",
+                    # Modern DiT models (Qwen-Image-Edit, FLUX.2) live in
+                    # diffusion_models with separate text encoders; Swarm lists
+                    # and auto-fetches them here, ComfyUI loads them from ours.
+                    f"{data_dir}/comfyui-basedir/models/diffusion_models:/SwarmUI/Models/diffusion_models",
+                    f"{data_dir}/comfyui-basedir/models/text_encoders:/SwarmUI/Models/text_encoders",
                 ],
                 "environment": env,
                 "restart": "unless-stopped",
