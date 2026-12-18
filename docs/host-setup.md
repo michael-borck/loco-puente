@@ -356,8 +356,16 @@ case is ~10 min of failures after an upgrade. Keep it even after the root fix
 below: a driver or toolkit change could bring the problem back, and it costs a
 few seconds every 10 min.
 
-**The root fix (not applied yet; needs sudo and restarts every container).**
-NVIDIA lists three workarounds:
+**The root fix: applied on puente 2026-12-18 (option 1, cgroupfs).**
+`deploy/docker-cgroupfs.sh` switched the driver, and its daemon-reload test
+passed; log in `~/.puente/logs/docker-cgroupfs-2026-12-18-0956.log`. The CDI spec
+(`/etc/cdi/nvidia.yaml`) was generated too, ready if puente ever moves to option 2.
+Lesson from the first attempt: `exec-opts` must be a **top-level** key in
+`daemon.json`. Placed inside `runtimes.nvidia` it is silently ignored, and Docker
+starts happily on the systemd driver. Check with `docker info -f
+'{{.CgroupDriver}}'`. (A leftover copy is still inside `runtimes.nvidia` on puente;
+it does nothing and can be deleted at the next edit.) NVIDIA lists three
+workarounds:
 
 1. **cgroupfs driver (simplest).** `sudo deploy/docker-cgroupfs.sh` does all
    of the following, checks it worked, and ends by running the daemon-reload test
@@ -404,8 +412,8 @@ NVIDIA lists three workarounds:
 3. **Explicit `--device /dev/nvidia*` entries** on each container: works, but
    is fiddly per GPU and duplicates what the runtime does.
 
-Recommendation: CDI if puente's compose generation is being touched anyway,
-otherwise cgroupfs. Either way keep `gpu-watchdog.sh`.
+Chosen: cgroupfs (needed no puente change). CDI remains the upgrade path if
+puente's compose generation is touched anyway. Keep `gpu-watchdog.sh` either way.
 
 To verify after the fix: run `sudo systemctl daemon-reload`, wait a few
 seconds, then `DRY_RUN=1 deploy/gpu-watchdog.sh` should print nothing.
