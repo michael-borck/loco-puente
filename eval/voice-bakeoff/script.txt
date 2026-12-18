@@ -1,0 +1,19 @@
+# Voice bake-off script: a ~2 minute two-host radio link.
+# One line per turn, "A:" or "B:" first. A = female host, B = male host.
+# The fillers, interruptions and reactions are deliberate: they are what makes
+# dialogue sound unscripted, and how each model handles them is the test.
+A: Good afternoon, you're listening to Loco Radio, it's just gone four, and, um, I've got Sam here with me in the studio. Sam, how are we?
+B: Yeah, good, good. Little bit sunburnt, if I'm honest.
+A: Oh no. What happened?
+B: So, I thought, right, Saturday, I'll do the whole beach thing properly. Umbrella, the lot. And then I fell asleep. Under the umbrella. And the umbrella, uh, moved.
+A: The umbrella moved.
+B: The umbrella moved! The sun moved, technically, but I'm blaming the umbrella.
+A: (laughs) That's fair, that's fair. Honestly, I'd blame the umbrella too.
+B: Anyway, half my face is pink now, so, if you see a man in Fremantle who looks like a, like a strawberry, say hi.
+A: Okay, so, before the next track, we had a message come in, and I just, I love this. It's from Priya, and she says her nan has started requesting songs. On a tablet. By herself.
+B: No way.
+A: Eighty-seven years old. And the request is, wait for it, something with a proper beat, none of this slow stuff.
+B: Oh, I like her. I really like her. Priya's nan, you are now our favourite listener, sorry everyone else.
+A: (laughs) Sorry everyone. So, Priya's nan, this one's for you. It's got a proper beat, I promise.
+B: And if it hasn't, uh, complain to her, not me.
+A: Complain to me, actually, I picked it. Here it is, on Loco Radio.
