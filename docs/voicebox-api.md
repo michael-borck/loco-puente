@@ -83,8 +83,8 @@ Content-Type: application/json
 Returns a `GenerationResponse` with an `id` and (when finished) `audio_path`,
 `duration`, `status`.
 
-`engine` options: `qwen` (default) | `qwen_custom_voice` | `luxtts` |
-`chatterbox` | `chatterbox_turbo` | `tada` | `kokoro`. For long text, tune
+`engine` options: `qwen` (default) | `qwen_custom_voice` | `qwen_voice_design` |
+`luxtts` | `chatterbox` | `chatterbox_turbo` | `tada` | `kokoro` | `omnivoice`. For long text, tune
 `max_chunk_chars` (default 800) and `crossfade_ms` (default 50).
 
 ### 4. Fetch the generated audio
@@ -161,6 +161,40 @@ ACE-Step/ComfyUI work the 3090 — intro music and dialogue do not contend.
 From off-box: `http://192.168.20.120:17493` on the LAN, or the Caddy doors
 (`voicebox.locopuente.org`, bearer `VOICE_TOKEN`; `voice.locopuente.org`,
 basic auth).
+
+---
+
+## Upgrade to 0.7.3 (2026-12-18)
+
+Built from `michael-borck/voicebox` branch `puente-0.7.3`: upstream v0.7.3 plus
+the idle-unload commits (open upstream as jamiepine/voicebox#889) plus a torch
+cap. `VOICEBOX_IDLE_UNLOAD_SECONDS=600` comes from the service class.
+
+- **New engines:** `qwen_voice_design` and `omnivoice`. A **designed** profile
+  is a voice made from a written description, no reference audio:
+  `POST /profiles {"name": ..., "voice_type": "designed", "design_prompt": "A warm woman in her thirties, light Australian accent, upbeat radio host"}`,
+  then `/generate` with `"engine": "qwen_voice_design"`.
+- **OpenAI-compatible** `POST /v1/audio/speech` and `/v1/audio/transcriptions`.
+- **Host/Origin guard:** no `VOICEBOX_ALLOWED_HOSTS` needed here. Docker
+  connections never arrive on loopback, and Caddy passes the Host through so
+  the browser Origin matches.
+- **Idle unload now frees every engine.** The original patch only freed Qwen,
+  so Kokoro and Chatterbox stayed on the 4060 Ti. Verified live: "unloaded
+  KokoroTTSBackend, QwenVoiceDesignBackend, ChatterboxTTSBackend", 8.5 GB to
+  188 MB.
+- **torch must stay below 2.16.** 2.16 removed `torch.jit.script`, which
+  curated-transformers (Kokoro) and linacodec (LuxTTS) call at import:
+  `module 'torch.jit' has no attribute 'script'` (jamiepine/voicebox#1483). A
+  cap in requirements.txt is not enough, because each Dockerfile `pip install
+  --prefix=/install` step re-resolves torch, and the Qwen3-TTS git install
+  pulled 2.16 back in. The fork's Dockerfile sets `PIP_CONSTRAINT` with
+  `torch<2.16`. Check after any rebuild:
+  `docker exec puente-voicebox python -c "import torch; print(torch.__version__)"`.
+- Pre-upgrade backup of the db, profiles and generations:
+  `~/.puente/backups/voicebox-0.5.0-2026-12-18`.
+
+For whole-dialogue alternatives (VibeVoice, MOSS-TTSD) see
+`eval/voice-bakeoff/`.
 
 ---
 
