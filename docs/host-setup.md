@@ -359,7 +359,9 @@ few seconds every 10 min.
 **The root fix (not applied yet; needs sudo and restarts every container).**
 NVIDIA lists three workarounds:
 
-1. **cgroupfs driver (simplest).** Add to `/etc/docker/daemon.json`, merging
+1. **cgroupfs driver (simplest).** `sudo deploy/docker-cgroupfs.sh` does all
+   of the following, checks it worked, and ends by running the daemon-reload test
+   below (PASS/FAIL). To do it by hand, add to `/etc/docker/daemon.json`, merging
    with whatever is already there (the `nvidia` runtime entry must stay):
 
    ```json
@@ -480,7 +482,8 @@ dependencies:
 
 ## 10. Order of operations for a clean install
 
-1. Docker + Compose + NVIDIA driver + container toolkit + `jq`
+1. Docker + Compose + NVIDIA driver + container toolkit + `jq`, then
+   `sudo deploy/docker-cgroupfs.sh` so GPU containers survive systemd reloads (§6b)
 2. Clone the repo; build and install the CLI
 3. `puente doctor`: confirm steps 1 landed. It names anything still missing
    and prints the fix; it will not apply it.
