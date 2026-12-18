@@ -15,7 +15,8 @@
 #  5. the real test: systemctl daemon-reload, then check every GPU container
 #
 # Usage: sudo deploy/docker-cgroupfs.sh   (FORCE=1 to go ahead with GPU jobs running)
-# Restarts every container (~1 min): do it outside lab times.
+# Restarts every container (~10 min here, as /var/lib/docker is on the HDD): do it
+# outside lab times. Do not run it while Docker is already restarting.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,6 +39,7 @@ nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,nohead
 if [ "$busy" -gt 0 ] && [ "${FORCE:-0}" != 1 ]; then
     say "GPU jobs are running. Re-run with FORCE=1 to restart anyway."; exit 1
 fi
+say "asking Docker for its containers (blocks while Docker is still starting)"
 docker ps --format '{{.Names}}' | sort > /root/running-before-cgroupfs.txt
 say "$(wc -l < /root/running-before-cgroupfs.txt) containers running; list in /root/running-before-cgroupfs.txt"
 say "current driver: $(docker info -f '{{.CgroupDriver}}')"
@@ -67,6 +69,8 @@ else say "dockerd rejected the config, restoring backup"; dockerd --validate --c
      cp -a "$(ls -t $DJ.bak-* | head -1)" "$DJ"; exit 1; fi
 
 say "== 3. restart Docker"
+say "restarting Docker. With /var/lib/docker on a hard disk this takes several"
+say "minutes: every container starts at once and they all read from that disk."
 systemctl restart docker
 for _ in $(seq 30); do docker info >/dev/null 2>&1 && break; sleep 2; done
 drv=$(docker info -f '{{.CgroupDriver}}'); say "driver now: $drv"
@@ -81,9 +85,10 @@ for c in $(docker ps --format '{{.Names}}'); do
     grep -q '^0::/docker/' "/proc/$pid/cgroup" || { say "$c still in old cgroup, restarting"; docker restart "$c" >/dev/null; }
 done
 
-say "== 4. wait for health"
-for _ in $(seq 60); do
-    n=$(docker ps --filter health=starting -q | wc -l); [ "$n" = 0 ] && break; sleep 5
+say "== 4. wait for health (up to 20 min)"
+for _ in $(seq 120); do
+    n=$(docker ps --filter health=starting -q | wc -l); [ "$n" = 0 ] && break
+    say "  $n containers still starting"; sleep 10
 done
 docker ps --format '{{.Names}}\t{{.Status}}' | sort
 unhealthy=$(docker ps --filter health=unhealthy --format '{{.Names}}'); [ -z "$unhealthy" ] || say "UNHEALTHY: $unhealthy"

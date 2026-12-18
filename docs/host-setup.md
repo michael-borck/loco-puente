@@ -371,7 +371,13 @@ NVIDIA lists three workarounds:
    then `sudo systemctl restart docker`. Docker then manages container cgroups
    itself, under `/sys/fs/cgroup/docker/<id>`, and systemd reloads no longer
    touch them. Side effects:
-   - Every container restarts once (do it outside lab times). Containers with
+   - Every container restarts once (do it outside lab times). On puente this
+     takes ~5-10 min, not seconds: `/var/lib/docker` is on the HDD
+     (`/mnt/data/docker`), and ~22 containers starting at once saturate it
+     (IO pressure ~93% on 2026-12-18). `dockerd` sits in "Initializing
+     buildkit" and `docker` commands block until it is done; that is slowness,
+     not a hang. Moving Docker's data root to the NVMe would fix it, if there
+     is room. Containers with
      `restart: unless-stopped` come back on their own; check with
      `puente doctor --services`.
    - Anything that reads the systemd paths (`system.slice/docker-<id>.scope`)
