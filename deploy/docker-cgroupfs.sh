@@ -30,14 +30,19 @@ DJ=/etc/docker/daemon.json
 
 say "== preflight"
 # Only container processes count; host Ollama is not touched by a Docker restart.
+# Idle services (ComfyUI, Docling...) always hold a few hundred MB, so show who
+# and how busy the cards are, and leave the call to a human.
 busy=0
-for pid in $(nvidia-smi --query-compute-apps=pid --format=csv,noheader); do
-    grep -q docker "/proc/$pid/cgroup" 2>/dev/null && busy=$((busy + 1))
-done
-say "GPU processes inside containers: $busy (all GPU processes listed below)"
-nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader || true
+while IFS=', ' read -r pid mem; do
+    cid=$(grep -oE '[0-9a-f]{64}' "/proc/$pid/cgroup" 2>/dev/null | head -1) || true
+    [ -n "$cid" ] || continue
+    busy=$((busy + 1))
+    say "  $(docker inspect -f '{{.Name}}' "$cid" 2>/dev/null | tr -d /) holds ${mem} MiB (pid $pid)"
+done < <(nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits)
+say "GPU utilisation: $(nvidia-smi --query-gpu=index,utilization.gpu --format=csv,noheader | tr '\n' ' ')"
 if [ "$busy" -gt 0 ] && [ "${FORCE:-0}" != 1 ]; then
-    say "GPU jobs are running. Re-run with FORCE=1 to restart anyway."; exit 1
+    say "$busy container(s) hold GPU memory. At 0% utilisation that is just a loaded"
+    say "model, not a job: re-run with FORCE=1 to go ahead."; exit 1
 fi
 say "asking Docker for its containers (blocks while Docker is still starting)"
 docker ps --format '{{.Names}}' | sort > /root/running-before-cgroupfs.txt
