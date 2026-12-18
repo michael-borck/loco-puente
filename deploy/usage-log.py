@@ -50,7 +50,8 @@ def number(text: str) -> int | str:
 
 
 def cgroup_name(path: str, containers: dict[str, str]) -> str:
-    match = re.search(r"docker-([0-9a-f]{64})", path)
+    # systemd driver: .../docker-<id>.scope; cgroupfs driver: /docker/<id>
+    match = re.search(r"docker[-/]([0-9a-f]{64})", path)
     if match:
         return containers.get(match[1], match[1][:12])
     return path.rstrip("/").rsplit("/", 1)[-1] or "unknown"
@@ -67,7 +68,10 @@ def host_row() -> list:
 
 def ram_rows(containers: dict[str, str]) -> list[list]:
     rows = []
-    groups = [*(CGROUPS / "system.slice").iterdir(), *(CGROUPS / "user.slice").glob("user-*.slice")]
+    # Containers sit in system.slice under Docker's systemd cgroup driver and
+    # in docker/ under cgroupfs (see docs/host-setup.md), so read both.
+    groups = [*(CGROUPS / "system.slice").iterdir(), *CGROUPS.glob("docker/*"),
+              *(CGROUPS / "user.slice").glob("user-*.slice")]
     for group in groups:
         try:
             stat = dict(l.split() for l in (group / "memory.stat").read_text().splitlines())

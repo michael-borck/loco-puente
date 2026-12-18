@@ -229,7 +229,20 @@ drop-in (§4), since it is part of that tuning rather than general puente setup.
 
 ## 6. crontab
 
-`crontab -l` is **not** in git. Current contents drive the LibreChat lab windows:
+`crontab -l` is **not** in git, so this section is the record of it. There are four
+jobs:
+
+| Schedule | Script | What it does | Log |
+| --- | --- | --- | --- |
+| lab times | `chat-window.sh open/close` | opens and closes the LibreChat lab windows | `chat-window.log` |
+| every minute | `usage-log.py` | RAM/swap/VRAM history, one CSV a day, 30 days kept (since 2026-12-17) | `~/.puente/logs/usage/` |
+| hourly at :37 | `idle-restart.sh` | restarts ACE-Step / ComfyUI when idle 60+ min but still holding RAM (since 2026-12-17) | `~/.puente/logs/idle-restart.log` |
+| every 10 min | `gpu-watchdog.sh` | restarts any GPU container that has lost its GPU (since 2026-12-18; see §6b) | `~/.puente/logs/gpu-watchdog.log` |
+
+Each script's header comment says why it exists and how it decides; read that
+before changing a schedule. `idle-restart.sh` and `gpu-watchdog.sh` take
+`DRY_RUN=1` to report without restarting anything; `usage-log.py` is harmless
+to run by hand (it appends one sample). Full crontab:
 
 ```cron
 SHELL=/bin/bash
@@ -248,7 +261,33 @@ PATH=/usr/local/bin:/usr/bin:/bin
 
 # Safety net: force-close nightly
 0 23 * * *   /path/to/loco-puente/deploy/chat-window.sh close
+
+# RAM/swap/VRAM history, one sample a minute, kept 30 days.
+* * * * *    /path/to/loco-puente/deploy/usage-log.py
+
+# Hourly: restart ACE-Step / ComfyUI if idle for 60+ min and still holding memory.
+37 * * * *   /path/to/loco-puente/deploy/idle-restart.sh >> $HOME/.puente/logs/idle-restart.log 2>&1
+
+# Every 10 min: restart any GPU container that has lost its GPU (§6b).
+*/10 * * * * /path/to/loco-puente/deploy/gpu-watchdog.sh >> $HOME/.puente/logs/gpu-watchdog.log 2>&1
 ```
+
+Cron does not expand `$HOME` in the command on every system; the live crontab
+spells out `/home/michael/...`. Use absolute paths on a new host.
+
+**Why `idle-restart.sh` exists.** ACE-Step never unloads its models and has no
+unload API; hours after a job it still held 5.4 GB of the 3090 and 7.2 GB of
+swap. ComfyUI frees VRAM (`comfyui-idle-unload`) but its process keeps ~7 GB of
+RAM. Only a restart gives it back. Ollama, Docling, Voicebox and the song
+gateway unload themselves, so they are not in it. This is a stopgap: the real
+fix is upstream (an unload call) or more RAM. Expect sawtooth drops in the
+usage log at :37.
+
+**Why `usage-log.py` exists.** Glances (:61208) is live only, so nothing kept a
+history. Its questions: does the 4060 Ti fill up and make song jobs wait; is
+the 3090 idle enough for more work; how fast does ComfyUI's RAM grow; is
+another 32 GB of RAM worth buying. Review the data around 2026-12-31. It reads
+cgroups directly (faster than `docker stats`, and excludes page cache).
 
 The windows are the lab times themselves. They used to carry a ±30min buffer
 (Mon 07:30-10:30, Wed & Thu 15:30-18:30); that was dropped on 2026-07-30 to cut
@@ -274,6 +313,94 @@ traced line.
 Two things now prevent a recurrence: `puente` searches **upward** from the cwd
 for `puente.yml`, and `chat-window.sh` exports `PUENTE_CONFIG` explicitly rather
 than relying on the cwd. The `cd` it still does is belt-and-braces.
+
+## 6b. GPU containers losing the GPU
+
+**Symptom.** A GPU service starts failing while its healthcheck stays green and
+`nvidia-smi` on the host shows the cards idle. Inside the container,
+`docker exec <c> nvidia-smi -L` prints `Failed to initialize NVML: Unknown
+Error`. Applications report it their own way: torch says `cuda is unavailable
+in this PyTorch installation` or sees 0 GPUs; ACE-Step says `CUDA-capable
+device(s) is/are busy or unavailable`. Check this before debugging the model.
+
+**Cause.** This is a documented nvidia-container-toolkit limitation (NVIDIA
+troubleshooting guide, "Containers losing access to GPUs"). With `--gpus` /
+compose `deploy.resources...devices`, the NVIDIA runtime hook grants the
+container access to the GPU device nodes behind runc's back. This host runs
+Docker's **systemd** cgroup driver (cgroup v2), so any `systemctl
+daemon-reload` makes systemd re-apply each container's device rules from what
+runc knows, and the GPU disappears. Containers started *after* the reload are
+fine. A `docker restart` restores access.
+
+**What triggers it here.** Ubuntu's `apt-daily-upgrade.timer` (unattended
+upgrades, around 06:45 AWST). Any package with a systemd unit causes reloads,
+even trivial ones (avahi, vim, rsync). Manual `apt upgrade`, installing a
+systemd unit (`install-units.sh`), or editing a drop-in and reloading does the
+same.
+
+**History.**
+- **2026-12-17**: docling, speaches, voicebox, portal-gpu-stats and ace-step
+  had been running with no GPU for an unknown time; found while debugging
+  ACE-Step. Restarted by hand.
+- **2026-12-18**: unattended-upgrades at 06:45; from 07:00 YuE2 in the song
+  gateway failed every request for ~10 h (reported from the Canturia dev box,
+  "cuda is unavailable"). Six containers had lost the GPU. ComfyUI and SwarmUI
+  were fine only because `swarmui-watchdog` noticed at 06:55 and restarted
+  them. Our own cron jobs were checked and were not involved. That day
+  `gpu-watchdog.sh` was added to cron (§6) to cover the other containers.
+
+**The safety net.** `gpu-watchdog.sh` runs every 10 min, execs `nvidia-smi -L`
+in every running container that requests a GPU, and restarts only those that
+print the NVML error. ComfyUI/SwarmUI are left to `swarmui-watchdog`. Worst
+case is ~10 min of failures after an upgrade. Keep it even after the root fix
+below: a driver or toolkit change could bring the problem back, and it costs a
+few seconds every 10 min.
+
+**The root fix (not applied yet; needs sudo and restarts every container).**
+NVIDIA lists three workarounds:
+
+1. **cgroupfs driver (simplest).** Add to `/etc/docker/daemon.json`, merging
+   with whatever is already there (the `nvidia` runtime entry must stay):
+
+   ```json
+   "exec-opts": ["native.cgroupdriver=cgroupfs"]
+   ```
+
+   then `sudo systemctl restart docker`. Docker then manages container cgroups
+   itself, under `/sys/fs/cgroup/docker/<id>`, and systemd reloads no longer
+   touch them. Side effects:
+   - Every container restarts once (do it outside lab times). Containers with
+     `restart: unless-stopped` come back on their own; check with
+     `puente doctor --services`.
+   - Anything that reads the systemd paths (`system.slice/docker-<id>.scope`)
+     breaks. `idle-restart.sh` and `usage-log.py` were made driver-agnostic on
+     2026-12-18 in preparation; Glances or other tools may label containers
+     differently.
+   - NVIDIA notes it does not cover *explicit* container updates
+     (`docker update --memory ...`), which still drop the GPU.
+   - Docker and Kubernetes recommend the systemd driver on systemd hosts, so
+     that one cgroup manager sees everything. On a single Docker host with no
+     Kubernetes that matters little in practice, but container memory no
+     longer shows in `systemd-cgtop` under `system.slice`.
+   - Rollback: remove the line and restart Docker again.
+
+2. **CDI (cleanest).** Generate a spec (`sudo nvidia-ctk cdi generate
+   --output=/etc/cdi/nvidia.yaml`), enable CDI in Docker if it is not already
+   on (`"features": {"cdi": true}` in `daemon.json`; `docker info` lists
+   "CDI spec directories" when it is on, and on this host's 28.1.1 it is off), and have
+   puente's generated compose request `nvidia.com/gpu=<UUID>` through the CDI
+   driver instead of `--gpus`. The device nodes are then part of the container
+   config, so they survive both reloads and updates. Needs a change in puente's
+   compose generation, and the spec must be regenerated after driver upgrades.
+
+3. **Explicit `--device /dev/nvidia*` entries** on each container: works, but
+   is fiddly per GPU and duplicates what the runtime does.
+
+Recommendation: CDI if puente's compose generation is being touched anyway,
+otherwise cgroupfs. Either way keep `gpu-watchdog.sh`.
+
+To verify after the fix: run `sudo systemctl daemon-reload`, wait a few
+seconds, then `DRY_RUN=1 deploy/gpu-watchdog.sh` should print nothing.
 
 ## 7. DNS and TLS
 
@@ -362,7 +489,7 @@ dependencies:
 6. DNS records, DNS-only (§7)
 7. Restore data volumes if migrating (§8)
 8. `puente up`
-9. systemd units + `crontab` (§5, §6)
+9. systemd units + `crontab` (§5, §6); the GPU-loss safety net is part of the crontab (§6b)
 10. Verify: `puente doctor --services`, `systemctl is-enabled …`, then load each
     public hostname and check for a valid certificate
 

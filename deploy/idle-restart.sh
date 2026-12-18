@@ -29,8 +29,11 @@ say() { echo "$(date '+%F %T') idle-restart: $*"; }
 
 # Anonymous memory + swap, in MB. Page cache is excluded: it is reclaimable.
 held_mb() { # <container>
-    local cg anon swap
-    cg=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope
+    local pid cg anon swap
+    # Ask the kernel where the container lives, so this works under Docker's
+    # systemd or cgroupfs cgroup driver (system.slice/docker-<id>.scope vs docker/<id>).
+    pid=$(docker inspect -f '{{.State.Pid}}' "$1") && [ "$pid" -gt 0 ] || return 1
+    cg=/sys/fs/cgroup$(sed -n 's/^0:://p' "/proc/$pid/cgroup")
     anon=$(awk '$1 == "anon" {print $2}' "$cg/memory.stat")
     swap=$(<"$cg/memory.swap.current")
     echo $(( (anon + swap) / 1048576 ))
