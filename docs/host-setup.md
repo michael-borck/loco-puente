@@ -229,7 +229,7 @@ drop-in (§4), since it is part of that tuning rather than general puente setup.
 
 ## 6. crontab
 
-`crontab -l` is **not** in git, so this section is the record of it. There are four
+`crontab -l` is **not** in git, so this section is the record of it. There are five
 jobs:
 
 | Schedule | Script | What it does | Log |
@@ -238,6 +238,7 @@ jobs:
 | every minute | `usage-log.py` | RAM/swap/VRAM history, one CSV a day, 30 days kept (since 2026-12-17) | `~/.puente/logs/usage/` |
 | hourly at :37 | `idle-restart.sh` | restarts ACE-Step / ComfyUI when idle 60+ min but still holding RAM (since 2026-12-17) | `~/.puente/logs/idle-restart.log` |
 | every 10 min | `gpu-watchdog.sh` | restarts any GPU container that has lost its GPU (since 2026-12-18; see §6b) | `~/.puente/logs/gpu-watchdog.log` |
+| daily 07:30 | `health-mail.sh` | emails the health report when anything needs a look; Mondays always (since 2026-12-18; see §6c) | `~/.puente/logs/health-mail.log` |
 
 Each script's header comment says why it exists and how it decides; read that
 before changing a schedule. `idle-restart.sh` and `gpu-watchdog.sh` take
@@ -270,6 +271,9 @@ PATH=/usr/local/bin:/usr/bin:/bin
 
 # Every 10 min: restart any GPU container that has lost its GPU (§6b).
 */10 * * * * /path/to/loco-puente/deploy/gpu-watchdog.sh >> $HOME/.puente/logs/gpu-watchdog.log 2>&1
+
+# Daily, after unattended upgrades: email the health report if needed (§6c).
+30 7 * * *   /path/to/loco-puente/deploy/health-mail.sh >> $HOME/.puente/logs/health-mail.log 2>&1
 ```
 
 Cron does not expand `$HOME` in the command on every system; the live crontab
@@ -418,6 +422,44 @@ puente's compose generation is touched anyway. Keep `gpu-watchdog.sh` either way
 To verify after the fix: run `sudo systemctl daemon-reload`, wait a few
 seconds, then `DRY_RUN=1 deploy/gpu-watchdog.sh` should print nothing.
 
+## 6c. Hearing about what the self-healing hid
+
+The watchdogs and idle restarts fix problems by restarting things, which also
+hides them. On 2026-12-18 the song gateway ran for ~10 h without a GPU and nobody
+knew until a client complained. `deploy/health-report.py` reads every
+self-healing log and the host state, and sorts what it finds into three tiers:
+
+- **act now**: a heal failed, a container is unhealthy or restarting, a
+  watcher stopped running from cron, a lab window failed, a disk is ≥95% full
+- **look into**: a heal fired that should be impossible now (GPU loss, see
+  §6b), RAM/swap/VRAM peaked ≥90%, a disk is ≥85% full, failed systemd units,
+  GPU/container packages upgraded, a pending reboot, many idle restarts in a day
+- **routine**: idle restarts, SwarmUI backend resets, packages upgraded, and
+  the day's memory peaks, counted only
+
+Its exit status is the worst tier (2/1/0). Run it by hand any time; `--hours N`
+changes the window. It is delivered two ways:
+
+- **On login.** `~/.zprofile` runs it with `--brief` (a 5 s timeout), which
+  prints a few lines and is silent when all clear. On a new host, add:
+
+  ```zsh
+  if [[ -o interactive && -x ~/loco-puente/deploy/health-report.py ]]; then
+      timeout 5 ~/loco-puente/deploy/health-report.py --brief
+  fi
+  ```
+
+- **By email, daily at 07:30** (`health-mail.sh`, through Resend). It sends only
+  when there is something to act on or look into. On Mondays it always sends,
+  so that silence keeps meaning "fine" and never "the mailer broke". Config
+  lives in `~/.puente/` and is not in git: `resend.key` (the API key alone,
+  `chmod 600`) and `health-mail.env` with `HEALTH_MAIL_FROM` (an address on a
+  domain verified in Resend) and `HEALTH_MAIL_TO`. Test with `FORCE=1
+  deploy/health-mail.sh`.
+
+When adding a new self-healing job, add a check for it to `health-report.py`
+too; otherwise it becomes one more thing that hides problems.
+
 ## 7. DNS and TLS
 
 `locopuente.org` has **no wildcard record**. Every subdomain needs its own A
@@ -506,7 +548,7 @@ dependencies:
 6. DNS records, DNS-only (§7)
 7. Restore data volumes if migrating (§8)
 8. `puente up`
-9. systemd units + `crontab` (§5, §6); the GPU-loss safety net is part of the crontab (§6b)
+9. systemd units + `crontab` (§5, §6); the GPU-loss safety net is part of the crontab (§6b); the login hook and mail config for the health report (§6c)
 10. Verify: `puente doctor --services`, `systemctl is-enabled …`, then load each
     public hostname and check for a valid certificate
 
