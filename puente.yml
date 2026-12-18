@@ -455,7 +455,7 @@ services:
       upstream: null
       offline_page: null
       cors_origins: null
-    build_ref: michael-borck/voicebox@4137a969bf110930ab563a74391517360a804554
+    build_ref: michael-borck/voicebox@04c3ccc1914446ff66b1d8e30d761dd4b677e63d
     image: ghcr.io/michael-borck/puente-voicebox:latest
   glances:
     enabled: true
